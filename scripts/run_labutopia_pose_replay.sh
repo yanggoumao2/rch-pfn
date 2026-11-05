@@ -11,7 +11,7 @@ RUNTIME_ROOT="${LABUTOPIA_PROJECT}/runtime"
 
 MOTION="${MOTION:-${LABUTOPIA_PROJECT}/artifacts/nominal-contact-fix-20261023/nominal-candidate05-01/episode/motion.json}"
 OUTCOME="${OUTCOME:-${LABUTOPIA_PROJECT}/artifacts/nominal-contact-fix-20261023/nominal-candidate05-01/episode/outcome.json}"
-STAGE="${STAGE:-${LABUTOPIA_PROJECT}/artifacts/nominal-contact-fix-20261023/nominal-candidate05-01/episode/physics-scene.usdc}"
+STAGE="${STAGE:-${LABUTOPIA_PROJECT}/artifacts/insertion-occlusion-fix/scene.usdc}"
 OUTPUT="${OUTPUT:-${PROJECT_ROOT}/data/official-recorder-close-candidate05-45}"
 
 if [[ ! -x "${RUNTIME_ROOT}/ubuntu22/bin/bash" ]]; then
