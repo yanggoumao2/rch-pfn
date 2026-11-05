@@ -254,7 +254,7 @@ def main() -> None:
         import omni.usd
         from factories.collector_factory import create_collector
         from isaacsim.sensors.camera import Camera
-        from pxr import Gf, UsdGeom, UsdLux
+        from pxr import Gf, Sdf, UsdGeom, UsdLux, UsdPhysics, UsdShade
 
         settings = carb.settings.get_settings()
         settings.set("/rtx/rendermode", "PathTracing")
@@ -285,36 +285,6 @@ def main() -> None:
             app.update()
         stage = context.get_stage()
         stage.SetEditTarget(stage.GetSessionLayer())
-        # Match the accepted insertion_movie_v6 photographic lighting. The
-        # previous replay added a 1000-intensity white dome, which washed out
-        # the laboratory and produced the current harsh look.
-        lighting_specs = {
-            "WindowKey": ((-2.0, 1.9, 2.8), (0.0, -0.4, 0.7), (1.8, 2.0), 7600.0, (0.93, 0.97, 1.0)),
-            "CeilingFill": ((1.5, -0.7, 2.9), (0.0, -0.3, 0.7), (2.0, 2.0), 240.0, (1.0, 0.94, 0.86)),
-            "FrontBounce": ((-0.6, -2.0, 2.2), (0.0, -0.3, 0.8), (2.8, 2.0), 280.0, (1.0, 0.98, 0.95)),
-        }
-        shared_light_exposure = 0.0
-        for name, (eye, target, size, power, color) in lighting_specs.items():
-            rect = UsdLux.RectLight.Define(stage, f"/World/PFNReplayLighting/{name}")
-            rect.CreateWidthAttr(size[0]).Set(size[0])
-            rect.CreateHeightAttr(size[1]).Set(size[1])
-            api = UsdLux.LightAPI(rect.GetPrim())
-            api.CreateIntensityAttr(power).Set(power)
-            api.CreateColorAttr(Gf.Vec3f(*color)).Set(Gf.Vec3f(*color))
-            api.CreateExposureAttr(shared_light_exposure).Set(shared_light_exposure)
-            UsdGeom.Xformable(rect).ClearXformOpOrder()
-            UsdGeom.Xformable(rect).AddTransformOp().Set(
-                Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 0, 1)).GetInverse()
-            )
-        environment = stage.GetPrimAtPath("/World/Photo/EnvironmentFill")
-        if environment and environment.IsValid():
-            environment_api = UsdLux.LightAPI(environment)
-            environment_api.GetIntensityAttr().Set(120.0)
-            environment_api.CreateExposureAttr(shared_light_exposure).Set(shared_light_exposure)
-        fill_dome = UsdLux.DomeLight.Define(stage, "/World/PFNReplayLighting/EnvironmentFill")
-        fill_dome.CreateIntensityAttr(120.0).Set(120.0)
-        fill_dome_api = UsdLux.LightAPI(fill_dome.GetPrim())
-        fill_dome_api.CreateExposureAttr(shared_light_exposure).Set(shared_light_exposure)
         timeline = omni.timeline.get_timeline_interface()
         timeline.pause()
         stage.SetTimeCodesPerSecond(480.0)
@@ -349,10 +319,9 @@ def main() -> None:
             orientation=_look_at_usd(third_position, scene_target),
             camera_axes="usd",
         )
-        # USD old-camera ratio was 32 mm / 36 mm aperture. Isaac Sim's
-        # Camera API retains its 2.0955 cm default aperture after initialize,
-        # so use the equivalent ~1.86 mm focal length for the same FOV.
-        third.set_focal_length(32.0)
+        # set_focal_length takes tenths of the USD focalLength attribute, so
+        # 3.2 gives the 32 mm of the 32 mm / 36 mm insertion_movie_v6 view.
+        third.set_focal_length(3.2)
         third.set_clipping_range(near_distance=0.05, far_distance=8.0)
 
         # Attach the wrist camera below panda_hand so its local pose follows
@@ -401,7 +370,9 @@ def main() -> None:
         # 32 mm/36 mm composition is actually used by the recorder.
         third_prim = stage.GetPrimAtPath(f"{camera_root}/third_person")
         UsdGeom.Camera(third_prim).CreateHorizontalApertureAttr(36.0).Set(36.0)
-        UsdGeom.Camera(third_prim).CreateVerticalApertureAttr(36.0).Set(36.0)
+        UsdGeom.Camera(third_prim).CreateVerticalApertureAttr(36.0 * resolution[1] / resolution[0]).Set(
+            36.0 * resolution[1] / resolution[0]
+        )
         for camera_path in (f"{camera_root}/third_person", wrist_path):
             usd_camera = UsdGeom.Camera(stage.GetPrimAtPath(camera_path))
             usd_camera.CreateExposureAttr(0.0).Set(0.0)
@@ -411,6 +382,82 @@ def main() -> None:
             app.update()
         for camera in cameras.values():
             camera.pause()
+
+        # Reuse the accepted insertion_movie_v6 recipe: its lighting, matte
+        # centrifuge shell, grasp pads and rigid-free replay.
+        sys.path.insert(0, str(args.labutopia_root.parent / "scripts"))
+        from grasp_pads import add_grasp_pads
+        from photo_style import _material, light_and_camera
+        from render_quality import RenderQuality
+
+        station_prim = stage.GetPrimAtPath("/World/InsertionStation")
+        if station_prim and station_prim.IsValid():
+            station_meta = json.loads(station_prim.GetAttribute("station:reservationJson").Get())
+            for field in ("mouth_world_m", "insertion_axis_world", "seated_hand_pose_world_column", "tube_length_m"):
+                delta = np.abs(np.asarray(station_meta[field]) - np.asarray(motion["station"][field])).max()
+                print(f"[pfn-stage-check] {field} max_abs_delta={float(delta):.3e}", flush=True)
+        texture = args.labutopia_root.parent / (
+            "official-library/Instruments/Centrifuge/Centrifuge_02/Materials/folder_0000/image_0000.png"
+        )
+        if not texture.is_file():
+            raise FileNotFoundError(texture)
+        matte = 0
+        for prim in stage.Traverse():
+            if not str(prim.GetPath()).startswith("/World/Showcase/Centrifuge") or not prim.IsA(UsdGeom.Mesh):
+                continue
+            original, _ = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()
+            if original and original.GetPath().name == "material_001":
+                material, _ = _material(stage, "CentrifugeMatteTextured", "OmniPBR", {
+                    "diffuse_color_constant": (Sdf.ValueTypeNames.Color3f, Gf.Vec3f(1.0)),
+                    "diffuse_texture": (Sdf.ValueTypeNames.Asset, Sdf.AssetPath(str(texture))),
+                    "albedo_add": (Sdf.ValueTypeNames.Float, 0.08),
+                    "reflection_roughness_constant": (Sdf.ValueTypeNames.Float, 0.7),
+                    "specular_level": (Sdf.ValueTypeNames.Float, 0.05),
+                    "metallic_constant": (Sdf.ValueTypeNames.Float, 0.0),
+                })
+                UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
+                matte += 1
+        if not matte:
+            raise RuntimeError("stage has no centrifuge shell material; it is not the photographic scene")
+        for path in add_grasp_pads(stage, "/World/Showcase/FrankaBack1/Asset"):
+            UsdPhysics.CollisionAPI(stage.GetPrimAtPath(path)).GetCollisionEnabledAttr().Set(False)
+        for prim in stage.Traverse():
+            if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+                UsdPhysics.RigidBodyAPI(prim).GetRigidBodyEnabledAttr().Set(False)
+            if prim.IsA(UsdPhysics.Joint):
+                UsdPhysics.Joint(prim).GetJointEnabledAttr().Set(False)
+        quality_dir = Path("/tmp/pfn-render-quality")
+        quality_dir.mkdir(parents=True, exist_ok=True)
+        (quality_dir / "render-config.json").write_text(json.dumps({"renderer": "PathTracing", "ambient": 0.18}))
+        quality = RenderQuality(settings, stage, quality_dir)
+        quality.apply_if_changed()
+        third_usd = UsdGeom.Camera(third_prim)
+        light_and_camera(stage, third_usd, quality, settings)
+        third_usd.GetFocalLengthAttr().Set(32.0)
+        environment = stage.GetPrimAtPath("/World/Photo/EnvironmentFill")
+        if environment:
+            UsdLux.LightAPI(environment).GetIntensityAttr().Set(320.0)
+        for name, eye, target, size, power in (
+            ("GraspFront", (0.40, -1.35, 1.75), (0.55, -0.43, 1.12), (0.75, 0.75), 1800.0),
+            ("RotorFill", (0.70, -0.20, 2.10), (0.55, -0.43, 0.94), (0.70, 0.70), 1600.0),
+            ("GraspRim", (-0.15, 0.10, 1.65), (0.56, -0.44, 1.15), (0.65, 0.85), 700.0),
+        ):
+            rect = UsdLux.RectLight.Define(stage, f"/World/PFNReplayLighting/{name}")
+            rect.CreateWidthAttr(size[0])
+            rect.CreateHeightAttr(size[1])
+            light = UsdLux.LightAPI(rect.GetPrim())
+            light.CreateIntensityAttr(power)
+            light.CreateExposureAttr(0.0)
+            light.CreateNormalizeAttr(False)
+            light.CreateColorAttr(Gf.Vec3f(1.0, 0.98, 0.95))
+            UsdGeom.Xformable(rect).AddTransformOp().Set(
+                Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 0, 1)).GetInverse()
+            )
+        # light_and_camera sets its own budget; restore the recorder's.
+        settings.set("/rtx/pathtracing/spp", PATH_TRACING_SPP)
+        settings.set("/rtx/pathtracing/totalSpp", PATH_TRACING_TOTAL_SPP)
+        for _ in range(4):
+            app.update()
 
         args.output.mkdir(parents=True, exist_ok=False)
         collector = create_collector(
