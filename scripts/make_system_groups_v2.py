@@ -18,13 +18,13 @@ from pathlib import Path
 
 import numpy as np
 
-FAMILIES = {  # protocol v2 section 3.1 (fam-C reduced to 22.70 mm, see geometry-families-20261106)
-    "fam-A": {"liner_inner_diameter_m": 0.02210,
-              "prepared": "/work/artifacts/geometry-families-20261106/fam-A/prepared.usda",
-              "photo_scene": "/work/artifacts/geometry-families-20261106/fam-A/photo-scene.usda"},
-    "fam-B": {"liner_inner_diameter_m": 0.02240,
+FAMILIES = {  # protocol v2 section 3.1, relabelled 2026-11-06: bores tighter than 22.40 mm jam (fam-A 22.10, fam-A2 22.25)
+    "fam-A": {"liner_inner_diameter_m": 0.02240,
               "prepared": "/work/artifacts/real-tube-station-check/prepared.usdc",
               "photo_scene": "/work/artifacts/insertion-occlusion-fix/scene.usdc"},
+    "fam-B": {"liner_inner_diameter_m": 0.02255,
+              "prepared": "/work/artifacts/geometry-families-20261106/fam-M/prepared.usda",
+              "photo_scene": "/work/artifacts/geometry-families-20261106/fam-M/photo-scene.usda"},
     "fam-C": {"liner_inner_diameter_m": 0.02270,
               "prepared": "/work/artifacts/geometry-families-20261106/fam-C/prepared.usda",
               "photo_scene": "/work/artifacts/geometry-families-20261106/fam-C/photo-scene.usda"},
