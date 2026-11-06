@@ -16,7 +16,7 @@ LABUTOPIA_PROJECT="${LABUTOPIA_PROJECT:-/home/yxy/data/projects/labutopia-202610
 LOCK="${PROJECT_ROOT}/logs/.kit-startup.lock"
 GPU="$1"; TAG="$2"; shift 2
 STATUS="${PROJECT_ROOT}/logs/${TAG}-gpu${GPU}.status"
-: > "${STATUS}"
+: >> "${STATUS}"
 for spec in "$@"; do
     episode="${spec%%=*}"; rest="${spec#*=}"
     motion_dir="${rest%%:*}"; mode="${rest#*:}"
