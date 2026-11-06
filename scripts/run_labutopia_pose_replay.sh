@@ -50,4 +50,6 @@ exec bwrap --die-with-parent --unshare-user --uid 0 --gid 0 --unshare-pid --unsh
       --output '${OUTPUT_INNER}' \
       --sample-every '${SAMPLE_EVERY:-6}' \
       --width '${WIDTH:-1280}' \
-      --height '${HEIGHT:-720}' \"\$@\"" _ "$@"
+      --height '${HEIGHT:-720}' \
+      --gpu '${GPU:-0}' \
+      --spp '${SPP:-64}' \"\$@\"" _ "$@"
