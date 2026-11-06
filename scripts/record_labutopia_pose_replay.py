@@ -263,6 +263,14 @@ def main() -> None:
     )
     parser.add_argument("--rt-subframes", type=int, default=1, help="render subframes per pose in blocking mode")
     parser.add_argument("--sync-debug", action="store_true", help="print camera sync diagnostics per wait iteration")
+    parser.add_argument(
+        "--third-person-offset-m", type=float, nargs=3, default=(0.0, 0.0, 0.0),
+        help="system-group camera mount offset added to the accepted third-person position (world, m)",
+    )
+    parser.add_argument(
+        "--third-person-rotation-deg", type=float, nargs=3, default=(0.0, 0.0, 0.0),
+        help="system-group camera mount rotation (world xyz Euler, deg) applied about the camera position",
+    )
     parser.add_argument("--gpu", type=int, default=0, help="CUDA/RTX device index for rendering")
     parser.add_argument(
         "--spp",
@@ -387,8 +395,8 @@ def main() -> None:
         # stripped physics replay stage used only for collision verification.
         # Exact close view from the accepted insertion_movie_v6 photographic
         # render: gripper, tube and insertion fixture are the subject.
-        third_position = np.array([0.16, 0.16, 1.86], dtype=np.float64)
-        scene_target = np.array([0.54, -0.44, 1.18], dtype=np.float64)
+        third_position = np.array([0.16, 0.16, 1.86], dtype=np.float64) + np.asarray(args.third_person_offset_m)
+        scene_target = np.array([0.54, -0.44, 1.18], dtype=np.float64) + np.asarray(args.third_person_offset_m)
         third = Camera(
             prim_path=f"{camera_root}/third_person",
             translation=third_position,
@@ -396,9 +404,16 @@ def main() -> None:
             frequency=120,
             resolution=resolution,
         )
+        from scipy.spatial.transform import Rotation as _Rotation
+
+        third_orientation = _look_at_usd(third_position, scene_target)
+        if any(args.third_person_rotation_deg):
+            mount = _Rotation.from_euler("xyz", args.third_person_rotation_deg, degrees=True)
+            base = _Rotation.from_quat(np.asarray(third_orientation)[[1, 2, 3, 0]])
+            third_orientation = (mount * base).as_quat()[[3, 0, 1, 2]]
         third.set_local_pose(
             translation=third_position,
-            orientation=_look_at_usd(third_position, scene_target),
+            orientation=third_orientation,
             camera_axes="usd",
         )
         # set_focal_length takes tenths of the USD focalLength attribute, so
@@ -924,6 +939,8 @@ def main() -> None:
             "sync_mode": args.sync_mode,
             "rt_subframes": args.rt_subframes,
             "render_gpu": args.gpu,
+            "third_person_offset_m": list(args.third_person_offset_m),
+            "third_person_rotation_deg": list(args.third_person_rotation_deg),
             "render_settings": render_settings,
             "capture_wall_time_s": frame_wall_times[-1] if frame_wall_times else None,
             "mean_wall_time_per_captured_frame_s": (

@@ -1,0 +1,179 @@
+"""Generate the protocol-v2 system-group and episode manifests (sections 3-5).
+
+Deterministic from the config seed. Writes, under --output:
+  system_groups.json   36 groups: family, split, group parameters, group hash
+  episodes.json        360 episode specs: layer, latent z, start seed, pair ids
+  cases/<episode>.json generator case files (insertion_perturbation_pilot v2)
+
+Calibrated ranges come from --config. While any range is still marked
+"pending_calibration" the script runs in draft mode and refuses --freeze.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+
+FAMILIES = {  # protocol v2 section 3.1 (fam-C reduced to 22.70 mm, see geometry-families-20261106)
+    "fam-A": {"liner_inner_diameter_m": 0.02210,
+              "prepared": "/work/artifacts/geometry-families-20261106/fam-A/prepared.usda",
+              "photo_scene": "/work/artifacts/geometry-families-20261106/fam-A/photo-scene.usda"},
+    "fam-B": {"liner_inner_diameter_m": 0.02240,
+              "prepared": "/work/artifacts/real-tube-station-check/prepared.usdc",
+              "photo_scene": "/work/artifacts/insertion-occlusion-fix/scene.usdc"},
+    "fam-C": {"liner_inner_diameter_m": 0.02270,
+              "prepared": "/work/artifacts/geometry-families-20261106/fam-C/prepared.usda",
+              "photo_scene": "/work/artifacts/geometry-families-20261106/fam-C/photo-scene.usda"},
+}
+GROUPS_PER_FAMILY = 12
+SPLITS_PER_FAMILY = ["train"] * 8 + ["validation"] * 2 + ["test-system"] + ["test-composition"]
+NOMINAL_MU_RATIO = 0.83  # dynamic / static, from the 0.9 / 0.75 nominal
+LAYERS = (["start_only"] * 3 + ["single_offset_tilt"] * 3 + ["low_friction"] * 2 + ["composition"] * 2)
+
+
+def canonical_hash(value) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def load_config(path: Path) -> dict:
+    config = json.loads(path.read_text())
+    for key in ("seed", "lateral_max_mm", "tilt_max_deg", "low_friction_scale", "composition_friction_scale",
+                "test_composition"):
+        if key not in config:
+            raise KeyError(f"config is missing {key}")
+    return config
+
+
+def pending(config: dict) -> list[str]:
+    return [k for k, v in config.items() if v == "pending_calibration"]
+
+
+def number(value, fallback):
+    return fallback if value == "pending_calibration" else value
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--freeze", action="store_true", help="refuse unless every range is calibrated")
+    args = parser.parse_args()
+    config = load_config(args.config)
+    missing = pending(config)
+    if args.freeze and missing:
+        raise SystemExit(f"cannot freeze: pending calibration for {missing}")
+    if args.output.exists():
+        raise SystemExit(f"refusing to overwrite {args.output}")
+    rng = np.random.default_rng(config["seed"])
+    # Draft placeholders are deliberately the measured safe values, not guesses at the boundary.
+    lateral_max = number(config["lateral_max_mm"], 0.25)
+    tilt_max = number(config["tilt_max_deg"], 0.10)
+    low_f = number(config["low_friction_scale"], [0.45, 0.75])
+    comp_f = number(config["composition_friction_scale"], [0.55, 0.85])
+    test_comp = number(config["test_composition"], {"lateral_min_mm": 0.20, "friction_scale_max": 0.60})
+
+    groups, episodes = [], []
+    shared_z = {}  # one cross-group latent per family (section 5.3)
+    for family in FAMILIES:
+        shared_z[family] = {"lateral_mm": float(rng.uniform(0, lateral_max)),
+                            "lateral_dir_rad": float(rng.uniform(0, 2 * math.pi)),
+                            "friction_scale": float(rng.uniform(*comp_f))}
+    for family, fam in FAMILIES.items():
+        splits = list(SPLITS_PER_FAMILY)
+        order = rng.permutation(GROUPS_PER_FAMILY)
+        for slot in range(GROUPS_PER_FAMILY):
+            mu_s = float(rng.uniform(0.75, 0.95))
+            params = {
+                "family": family,
+                "liner_inner_diameter_m": fam["liner_inner_diameter_m"],
+                "friction_static": round(mu_s, 4),
+                "friction_dynamic": round(mu_s * NOMINAL_MU_RATIO, 4),
+                "tube_mass_kg": round(0.055 * float(rng.uniform(0.8, 1.2)), 5),
+                "third_person_offset_m": [round(float(x), 4) for x in rng.uniform(-0.03, 0.03, 3)],
+                "third_person_rotation_deg": [round(float(x), 3) for x in rng.uniform(-2.0, 2.0, 3)],
+                "scene_seed": int(rng.integers(0, 2**31)),
+                "robot_initial_joint_offset": "not_implemented",  # v2 3.2 item deferred; see protocol notes
+            }
+            group_hash = canonical_hash({**params, "prepared": fam["prepared"], "photo_scene": fam["photo_scene"]})
+            group_id = f"v2-{family}-g{slot + 1:02d}"
+            split = splits[int(order[slot])]
+            groups.append({"system_group_id": group_id, "system_family_id": family, "split": split,
+                           "group_hash_sha256": group_hash, "params": params,
+                           "prepared_stage": fam["prepared"], "photo_scene": fam["photo_scene"]})
+            start_seeds = [int(rng.integers(0, 2**31)) for _ in range(3)]
+            for index, layer in enumerate(LAYERS):
+                ep = {"episode_id": f"{group_id}-e{index + 1:02d}", "system_group_id": group_id,
+                      "split": split, "layer": layer, "pair_ids": []}
+                lateral_mm, lateral_dir, tilt_deg, tilt_dir, f_scale = 0.0, 0.0, 0.0, 0.0, 1.0
+                if layer == "start_only":
+                    ep["initial_pose_seed"] = start_seeds[index]
+                else:
+                    ep["initial_pose_seed"] = int(rng.integers(0, 2**31))
+                if layer == "single_offset_tilt":
+                    if rng.random() < 0.5:
+                        lateral_mm, lateral_dir = float(rng.uniform(0, lateral_max)), float(rng.uniform(0, 2 * math.pi))
+                    else:
+                        tilt_deg, tilt_dir = float(rng.uniform(0, tilt_max)), float(rng.uniform(0, 2 * math.pi))
+                elif layer == "low_friction":
+                    f_scale = float(rng.uniform(*low_f))
+                elif layer == "composition":
+                    lateral_mm, lateral_dir = float(rng.uniform(0, lateral_max)), float(rng.uniform(0, 2 * math.pi))
+                    f_scale = float(rng.uniform(*comp_f))
+                    if split == "test-composition":  # unseen combination region (section 4)
+                        lateral_mm = float(rng.uniform(test_comp["lateral_min_mm"], max(lateral_max, test_comp["lateral_min_mm"])))
+                        f_scale = float(rng.uniform(low_f[0], test_comp["friction_scale_max"]))
+                ep["latent"] = {"lateral_mm": lateral_mm, "lateral_dir_rad": lateral_dir,
+                                "tilt_deg": tilt_deg, "tilt_dir_rad": tilt_dir, "friction_scale": f_scale}
+                episodes.append(ep)
+            g_eps = [e for e in episodes if e["system_group_id"] == group_id]
+            # 5.2 same opening, different latent: first single-factor episode reuses start seed 0.
+            g_eps[3]["initial_pose_seed"] = g_eps[0]["initial_pose_seed"]
+            pair = f"{group_id}-pair-prefix"
+            g_eps[0]["pair_ids"].append(pair)
+            g_eps[3]["pair_ids"].append(pair)
+            g_eps[3]["pair_divergence"] = "insert phase contact; only the hole pose differs"
+            # 5.1 same system, different history: the three start-only episodes.
+            for e in g_eps[:3]:
+                e["pair_ids"].append(f"{group_id}-same-system")
+            # 5.3 cross-group shared latent on the last composition episode.
+            g_eps[-1]["latent"] = dict(shared_z[family])
+            g_eps[-1]["latent"].update({"tilt_deg": 0.0, "tilt_dir_rad": 0.0})
+            g_eps[-1]["pair_ids"].append(f"{family}-shared-z")
+
+    group_by_id = {g["system_group_id"]: g for g in groups}
+    args.output.mkdir(parents=True)
+    (args.output / "cases").mkdir()
+    for ep in episodes:
+        g = group_by_id[ep["system_group_id"]]["params"]
+        z = ep["latent"]
+        case = {
+            "case_id": ep["episode_id"].lower(),
+            "family": ep["layer"],
+            "repeat": 1,
+            "translation_uv_m": [round(z["lateral_mm"] / 1000 * math.cos(z["lateral_dir_rad"]), 7),
+                                 round(z["lateral_mm"] / 1000 * math.sin(z["lateral_dir_rad"]), 7)],
+            "rotation_uv_deg": [round(z["tilt_deg"] * math.cos(z["tilt_dir_rad"]), 4),
+                                round(z["tilt_deg"] * math.sin(z["tilt_dir_rad"]), 4)],
+            "friction_static": round(g["friction_static"] * z["friction_scale"], 4),
+            "friction_dynamic": round(g["friction_dynamic"] * z["friction_scale"], 4),
+            "initial_pose_seed": ep["initial_pose_seed"],
+            "tube_mass_kg": g["tube_mass_kg"],
+        }
+        ep["case_sha256"] = canonical_hash(case)
+        (args.output / "cases" / f"{case['case_id']}.json").write_text(json.dumps(case, indent=2) + "\n")
+    meta = {"protocol": "v2", "config": config, "draft": bool(missing), "pending_calibration": missing,
+            "group_count": len(groups), "episode_count": len(episodes)}
+    (args.output / "system_groups.json").write_text(json.dumps({"meta": meta, "groups": groups}, indent=2) + "\n")
+    (args.output / "episodes.json").write_text(json.dumps({"meta": meta, "episodes": episodes}, indent=2) + "\n")
+    print(json.dumps(meta))
+    for split in ("train", "validation", "test-system", "test-composition"):
+        fams = sorted({g["system_family_id"] for g in groups if g["split"] == split})
+        print(split, sum(g["split"] == split for g in groups), "groups, families", fams)
+
+
+if __name__ == "__main__":
+    main()

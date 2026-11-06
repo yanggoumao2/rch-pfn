@@ -1,0 +1,8 @@
+{
+  "seed": 20261028,
+  "lateral_max_mm": "pending_calibration",
+  "tilt_max_deg": "pending_calibration",
+  "low_friction_scale": "pending_calibration",
+  "composition_friction_scale": "pending_calibration",
+  "test_composition": "pending_calibration"
+}
