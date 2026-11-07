@@ -1,8 +1,39 @@
 {
   "seed": 20261028,
-  "lateral_max_mm": "pending_calibration",
-  "tilt_max_deg": "pending_calibration",
-  "low_friction_scale": "pending_calibration",
-  "composition_friction_scale": "pending_calibration",
-  "test_composition": "pending_calibration"
+  "calibration_report": "reports/calibration-20261107/CALIBRATION_REPORT_20261107.md",
+  "calibrated_on": "fam-A 22.40 mm, mu_s 0.9 / mu_d 0.75; friction scales multiply each group's own mu",
+  "lateral_max_mm": 1.5,
+  "tilt_max_deg": 1.0,
+  "low_friction_scale": [
+    0.5,
+    0.6
+  ],
+  "composition_friction_scale": [
+    0.7,
+    0.8
+  ],
+  "composition_lateral_max_mm": 0.4,
+  "test_composition": {
+    "lateral_min_mm": 0.4,
+    "lateral_max_mm": 0.5,
+    "friction_scale": [
+      0.7,
+      0.7
+    ]
+  },
+  "quality": {
+    "invalid_if_max_penetration_mm_gt": 1.0,
+    "invalid_if_held_slip_mm_gt": 100.0,
+    "resample_on": [
+      "execution_error",
+      "no_outcome",
+      "invalid_physics"
+    ],
+    "success_slip_mm_lt": 3.0,
+    "near_threshold_slip_mm": [
+      2.0,
+      4.0
+    ],
+    "status": "applied after the physics rollout; not enforced by this generator"
+  }
 }
