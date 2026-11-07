@@ -42,7 +42,7 @@ def canonical_hash(value) -> str:
 def load_config(path: Path) -> dict:
     config = json.loads(path.read_text())
     for key in ("seed", "lateral_max_mm", "tilt_max_deg", "low_friction_scale", "composition_friction_scale",
-                "test_composition"):
+                "composition_lateral_max_mm", "test_composition"):
         if key not in config:
             raise KeyError(f"config is missing {key}")
     return config
@@ -74,12 +74,14 @@ def main() -> None:
     tilt_max = number(config["tilt_max_deg"], 0.10)
     low_f = number(config["low_friction_scale"], [0.45, 0.75])
     comp_f = number(config["composition_friction_scale"], [0.55, 0.85])
-    test_comp = number(config["test_composition"], {"lateral_min_mm": 0.20, "friction_scale_max": 0.60})
+    comp_lateral_max = number(config["composition_lateral_max_mm"], 0.25)
+    test_comp = number(config["test_composition"],
+                       {"lateral_min_mm": 0.20, "lateral_max_mm": 0.25, "friction_scale": [0.55, 0.60]})
 
     groups, episodes = [], []
     shared_z = {}  # one cross-group latent per family (section 5.3)
     for family in FAMILIES:
-        shared_z[family] = {"lateral_mm": float(rng.uniform(0, lateral_max)),
+        shared_z[family] = {"lateral_mm": float(rng.uniform(0, comp_lateral_max)),
                             "lateral_dir_rad": float(rng.uniform(0, 2 * math.pi)),
                             "friction_scale": float(rng.uniform(*comp_f))}
     for family, fam in FAMILIES.items():
@@ -121,11 +123,11 @@ def main() -> None:
                 elif layer == "low_friction":
                     f_scale = float(rng.uniform(*low_f))
                 elif layer == "composition":
-                    lateral_mm, lateral_dir = float(rng.uniform(0, lateral_max)), float(rng.uniform(0, 2 * math.pi))
+                    lateral_mm, lateral_dir = float(rng.uniform(0, comp_lateral_max)), float(rng.uniform(0, 2 * math.pi))
                     f_scale = float(rng.uniform(*comp_f))
                     if split == "test-composition":  # unseen combination region (section 4)
-                        lateral_mm = float(rng.uniform(test_comp["lateral_min_mm"], max(lateral_max, test_comp["lateral_min_mm"])))
-                        f_scale = float(rng.uniform(low_f[0], test_comp["friction_scale_max"]))
+                        lateral_mm = float(rng.uniform(test_comp["lateral_min_mm"], test_comp["lateral_max_mm"]))
+                        f_scale = float(rng.uniform(*test_comp["friction_scale"]))
                 ep["latent"] = {"lateral_mm": lateral_mm, "lateral_dir_rad": lateral_dir,
                                 "tilt_deg": tilt_deg, "tilt_dir_rad": tilt_dir, "friction_scale": f_scale}
                 episodes.append(ep)
