@@ -56,6 +56,11 @@ def number(value, fallback):
     return fallback if value == "pending_calibration" else value
 
 
+def per_family(value, family):
+    """A range shared by all families, or a dict of family -> range (protocol v2.1)."""
+    return value[family] if isinstance(value, dict) else value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, required=True)
@@ -83,7 +88,7 @@ def main() -> None:
     for family in FAMILIES:
         shared_z[family] = {"lateral_mm": float(rng.uniform(0, comp_lateral_max)),
                             "lateral_dir_rad": float(rng.uniform(0, 2 * math.pi)),
-                            "friction_scale": float(rng.uniform(*comp_f))}
+                            "friction_scale": float(rng.uniform(*per_family(comp_f, family)))}
     for family, fam in FAMILIES.items():
         splits = list(SPLITS_PER_FAMILY)
         order = rng.permutation(GROUPS_PER_FAMILY)
@@ -121,13 +126,13 @@ def main() -> None:
                     else:
                         tilt_deg, tilt_dir = float(rng.uniform(0, tilt_max)), float(rng.uniform(0, 2 * math.pi))
                 elif layer == "low_friction":
-                    f_scale = float(rng.uniform(*low_f))
+                    f_scale = float(rng.uniform(*per_family(low_f, family)))
                 elif layer == "composition":
                     lateral_mm, lateral_dir = float(rng.uniform(0, comp_lateral_max)), float(rng.uniform(0, 2 * math.pi))
-                    f_scale = float(rng.uniform(*comp_f))
+                    f_scale = float(rng.uniform(*per_family(comp_f, family)))
                     if split == "test-composition":  # unseen combination region (section 4)
                         lateral_mm = float(rng.uniform(test_comp["lateral_min_mm"], test_comp["lateral_max_mm"]))
-                        f_scale = float(rng.uniform(*test_comp["friction_scale"]))
+                        f_scale = float(rng.uniform(*per_family(test_comp["friction_scale"], family)))
                 ep["latent"] = {"lateral_mm": lateral_mm, "lateral_dir_rad": lateral_dir,
                                 "tilt_deg": tilt_deg, "tilt_dir_rad": tilt_dir, "friction_scale": f_scale}
                 episodes.append(ep)
