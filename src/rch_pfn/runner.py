@@ -19,6 +19,7 @@ from .config import Config, config_from_dict
 from .data import EpisodeDataset, collate_episodes
 from .losses import ResearchLoss, aligned_pose_targets, match_entities, scales
 from .model import RCHPFN
+from .pretrained import load_dinov2_vits14
 
 
 def write_json(path: Path, payload) -> None:
@@ -243,10 +244,21 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
     if len(training) == 0:
         raise ValueError("training split is empty")
     manifest_hash = sha256(data_root / "manifest.json")
-    model = RCHPFN(cfg.model).to(device)
+    model = RCHPFN(cfg.model)
+    backbone = None
+    if cfg.model.vision_backbone:
+        if resume or init_from:
+            backbone = {"backbone": cfg.model.vision_backbone, "source": "restored checkpoint"}
+        elif not cfg.train.vision_weights:
+            raise ValueError("model.vision_backbone needs train.vision_weights for a fresh run")
+        else:
+            backbone = load_dinov2_vits14(model.visual, cfg.train.vision_weights)
+    model = model.to(device)
+    # The appearance teacher starts as the (possibly pretrained) visual encoder.
     teacher = copy.deepcopy(model.visual).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
-        model.parameters(), lr=cfg.train.learning_rate, weight_decay=cfg.train.weight_decay
+        [p for p in model.parameters() if p.requires_grad],
+        lr=cfg.train.learning_rate, weight_decay=cfg.train.weight_decay,
     )
     criterion = ResearchLoss(cfg)
     first_step, best = 0, float("inf")
@@ -303,6 +315,8 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
             "dataset_manifest_sha256": manifest_hash,
             "source_sha256": source_fingerprint(),
             "parameters": sum(p.numel() for p in model.parameters()),
+            "trainable_parameters": sum(p.numel() for p in model.parameters() if p.requires_grad),
+            "vision_backbone": backbone,
             "device": str(device),
             "resume": str(resume) if resume else None,
             "initialization": str(init_from) if init_from else "random",
