@@ -28,3 +28,19 @@ Sources: [official architecture](https://github.com/PriorLabs/TabPFN/blob/9d9d87
 [weight license](https://huggingface.co/Prior-Labs/tabpfn_3_5/blob/main/LICENSE).
 The inspected weight license has use/distribution restrictions, including derived
 models; it must be reviewed before any transfer checkpoint is shared.
+
+## Pretrained vision backbone (2026-11-08)
+
+`model.vision_backbone: dinov2_vits14` turns the visual encoder into the official DINOv2
+ViT-S/14 (facebookresearch/dinov2, weights and code Apache-2.0). `train.vision_weights`
+points to `dinov2_vits14_pretrain.pth` (sha256 `b938bf1b...0cd9`, stored on the workstation
+under `/home/yxy/data/models/dinov2/` with `SOURCE.txt`; not in Git). The loader
+(`src/rch_pfn/pretrained.py`) folds LayerScale into the output projections, uses the class
+token as the extra always-valid token, resizes positions with the official rule and applies
+ImageNet pixel normalization. `tests/test_pretrained.py` compares patch tokens with the
+official implementation at commit `7764ea0`: max abs difference 6e-5 on tokens of mean
+magnitude 1.9 (float32). `vision_freeze: true` keeps the backbone fixed (13.1M of 34.7M
+parameters trainable with the recorder path). The appearance teacher starts from the same
+pretrained encoder. No downstream benefit has been measured yet.
+
+The ICL core remains independently initialized: TabPFN-3.5 is incompatible (see above).

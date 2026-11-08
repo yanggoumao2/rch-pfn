@@ -16,6 +16,11 @@ class ModelConfig:
     vision_dim: int = 384
     vision_layers: int = 12
     vision_heads: int = 6
+    # Pretrained visual backbone (2026-11-08). "" keeps the independently initialized ViT.
+    # "dinov2_vits14" adds a class token, ImageNet pixel normalization and LayerNorm eps 1e-6,
+    # so the encoder computes exactly the official DINOv2 ViT-S/14 forward pass.
+    vision_backbone: str = ""
+    vision_freeze: bool = False
     dim: int = 256
     heads: int = 8
     slots: int = 32
@@ -67,6 +72,14 @@ class ModelConfig:
             raise ValueError("attention widths must be divisible by head counts")
         if self.image_size % self.patch_size:
             raise ValueError("image_size must be divisible by patch_size")
+        if self.vision_backbone not in ("", "dinov2_vits14"):
+            raise ValueError("vision_backbone must be '' or 'dinov2_vits14'")
+        if self.vision_backbone == "dinov2_vits14" and (
+            self.patch_size, self.vision_dim, self.vision_layers, self.vision_heads, self.ff_multiplier
+        ) != (14, 384, 12, 6, 4):
+            raise ValueError("dinov2_vits14 needs patch 14, width 384, 12 layers, 6 heads, ff 4")
+        if self.vision_freeze and not self.vision_backbone:
+            raise ValueError("vision_freeze only applies to a pretrained vision_backbone")
         if self.rounds not in (1, 2):
             raise ValueError("rounds must be 1 or 2")
         if self.recorder_policy not in {"deployable", "recorder_oracle"}:
@@ -91,6 +104,8 @@ class TrainConfig:
     device: str = "cpu"
     num_workers: int = 0
     cpu_threads: int = 4
+    # Checkpoint for model.vision_backbone, loaded once before a fresh run (not on resume/init-from).
+    vision_weights: str = ""
     ema_decay: float = 0.99
     eval_every: int = 200
     save_every: int = 200

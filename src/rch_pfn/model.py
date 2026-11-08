@@ -21,11 +21,12 @@ def mlp(in_dim: int, hidden: int, out_dim: int) -> nn.Sequential:
     return nn.Sequential(nn.Linear(in_dim, hidden), nn.GELU(), nn.Linear(hidden, out_dim))
 
 
-def encoder(dim: int, heads: int, layers: int, multiplier: int, dropout: float):
+def encoder(dim: int, heads: int, layers: int, multiplier: int, dropout: float, eps: float = 1e-5):
     layer = nn.TransformerEncoderLayer(
-        dim, heads, dim * multiplier, dropout, activation="gelu", batch_first=True, norm_first=True
+        dim, heads, dim * multiplier, dropout, activation="gelu", layer_norm_eps=eps,
+        batch_first=True, norm_first=True,
     )
-    return nn.TransformerEncoder(layer, layers, nn.LayerNorm(dim), enable_nested_tensor=False)
+    return nn.TransformerEncoder(layer, layers, nn.LayerNorm(dim, eps=eps), enable_nested_tensor=False)
 
 
 def time_features(times: Tensor) -> Tensor:
@@ -43,10 +44,17 @@ class VisualSlots(nn.Module):
         self.positions = nn.Parameter(
             torch.randn(1, (cfg.image_size // cfg.patch_size) ** 2, v) * 0.02
         )
+        pretrained = bool(cfg.vision_backbone)
         self.vision = encoder(
-            v, cfg.vision_heads, cfg.vision_layers, cfg.ff_multiplier, cfg.dropout
+            v, cfg.vision_heads, cfg.vision_layers, cfg.ff_multiplier,
+            0.0 if pretrained else cfg.dropout, 1e-6 if pretrained else 1e-5,
         )
+        # Random-init ViT: a learned null token keeps attention finite. Pretrained ViT: the class
+        # token (with its position) takes that role, so the token set matches the original model.
         self.null_patch = nn.Parameter(torch.zeros(1, 1, v))
+        if pretrained:
+            self.register_buffer("pixel_mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
+            self.register_buffer("pixel_std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
         self.to_dim = nn.Linear(v, d)
         self.camera_embedding = nn.Embedding(cfg.max_cameras, d)
         self.calibration = mlp(25, d, d)
@@ -63,6 +71,15 @@ class VisualSlots(nn.Module):
         self.mask_q = nn.Linear(d, d)
         self.mask_k = nn.Linear(d, d)
         self.pixel_decoder = mlp(d, d * 2, 3 * cfg.patch_size**2)
+        if cfg.vision_freeze:
+            for module in (self.patch, self.vision):
+                module.requires_grad_(False)
+            self.positions.requires_grad_(False)
+            self.null_patch.requires_grad_(False)
+
+    def backbone_parameters(self) -> list[nn.Parameter]:
+        """Parameters that a pretrained vision_backbone checkpoint provides."""
+        return [self.positions, self.null_patch, *self.patch.parameters(), *self.vision.parameters()]
 
     def encode_images(
         self, images: Tensor, pixel_valid: Tensor, camera_valid: Tensor
@@ -70,8 +87,19 @@ class VisualSlots(nn.Module):
         b, t, c, _, h, w = images.shape
         cfg = self.cfg
         valid_pixels = pixel_valid & camera_valid[..., None, None]
-        clean = images * valid_pixels.unsqueeze(3)
-        patches = self.patch(clean.reshape(-1, 3, h, w)).flatten(2).transpose(1, 2)
+        encoded, mask = self.backbone_tokens(
+            images.reshape(-1, 3, h, w), valid_pixels.reshape(-1, h, w)
+        )
+        return self.to_dim(encoded).reshape(b, t, c, -1, cfg.dim), mask.reshape(b, t, c, -1)
+
+    def backbone_tokens(self, images: Tensor, valid_pixels: Tensor) -> tuple[Tensor, Tensor]:
+        """ViT patch tokens [N,P,vision_dim] for RGB [N,3,H,W] in [0,1] and pixel masks [N,H,W]."""
+        cfg = self.cfg
+        h, w = images.shape[-2:]
+        if cfg.vision_backbone:
+            images = (images - self.pixel_mean) / self.pixel_std
+        clean = images * valid_pixels[:, None]
+        patches = self.patch(clean).flatten(2).transpose(1, 2)
         mask = (
             F.avg_pool2d(
                 valid_pixels.float().reshape(-1, 1, h, w), cfg.patch_size, cfg.patch_size
@@ -83,7 +111,7 @@ class VisualSlots(nn.Module):
         augmented = torch.cat([patches, null], 1)
         augmented_mask = torch.cat([mask, torch.ones_like(mask[:, :1])], 1)
         encoded = self.vision(augmented, src_key_padding_mask=~augmented_mask)[:, :-1]
-        return self.to_dim(encoded).reshape(b, t, c, -1, cfg.dim), mask.reshape(b, t, c, -1)
+        return encoded, mask
 
     def forward(self, evidence: EvidenceBatch) -> dict[str, Tensor]:
         cfg, d = self.cfg, self.cfg.dim
