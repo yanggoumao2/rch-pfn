@@ -1,0 +1,14 @@
+# LabUtopia recorder import, deployable channels, frozen official DINOv2 ViT-S/14 vision backbone.  Pipeline check: batch 1 (batch 4 OOMs at 47 GB, 2026-11-08).
+model:
+  action_dim: 9
+  robot_dim: 18
+  max_frames: 256
+  recorder_trace_frames: 256
+  recorder_enabled: true
+  recorder_policy: deployable
+  patch_size: 14
+  vision_backbone: dinov2_vits14
+  vision_freeze: true
+train:
+  batch_size: 1
+  vision_weights: /home/yxy/data/models/dinov2/dinov2_vits14_pretrain.pth
