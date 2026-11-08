@@ -150,6 +150,22 @@ def main() -> None:
             g_eps[-1]["latent"] = dict(shared_z[family])
             g_eps[-1]["latent"].update({"tilt_deg": 0.0, "tilt_dir_rad": 0.0})
             g_eps[-1]["pair_ids"].append(f"{family}-shared-z")
+            # v2.1 (approved 2026-11-08): in the looser bores the low-friction layer almost always succeeds,
+            # so e07/e08 become a direction pair: same start seed, same magnitude, hole offset +u vs -u.
+            # A separate RNG keyed by the group id keeps the main stream, and every other episode, as in v2.
+            dp = config.get("direction_pair")
+            if dp and family in dp["families"]:
+                sub = np.random.default_rng([config["seed"], int(hashlib.sha256(group_id.encode()).hexdigest()[:8], 16)])
+                magnitude = float(sub.uniform(*dp["lateral_mm"]))
+                plus, minus = g_eps[6], g_eps[7]
+                minus["initial_pose_seed"] = plus["initial_pose_seed"]
+                pair = f"{group_id}-pair-direction"
+                for e, direction in ((plus, 0.0), (minus, math.pi)):
+                    e["layer"] = "direction_pair"
+                    e["latent"] = {"lateral_mm": magnitude, "lateral_dir_rad": direction, "tilt_deg": 0.0,
+                                   "tilt_dir_rad": 0.0, "friction_scale": float(dp["friction_scale"])}
+                    e["pair_ids"].append(pair)
+                minus["pair_divergence"] = "insert phase contact; only the sign of the u offset differs"
 
     group_by_id = {g["system_group_id"]: g for g in groups}
     args.output.mkdir(parents=True)
@@ -172,7 +188,7 @@ def main() -> None:
         }
         ep["case_sha256"] = canonical_hash(case)
         (args.output / "cases" / f"{case['case_id']}.json").write_text(json.dumps(case, indent=2) + "\n")
-    meta = {"protocol": "v2", "config": config, "draft": bool(missing), "pending_calibration": missing,
+    meta = {"protocol": "v2.1" if config.get("direction_pair") else "v2", "config": config, "draft": bool(missing), "pending_calibration": missing,
             "group_count": len(groups), "episode_count": len(episodes)}
     (args.output / "system_groups.json").write_text(json.dumps({"meta": meta, "groups": groups}, indent=2) + "\n")
     (args.output / "episodes.json").write_text(json.dumps({"meta": meta, "episodes": episodes}, indent=2) + "\n")
