@@ -75,6 +75,10 @@ class ModelConfig:
     # describe the end of the episode.
     recorder_query_phase: str = ""
     recorder_query_fraction: float = 0.0
+    # Success label source for LabUtopia import (2026-11-10). "recorded" keeps the outcome
+    # file's success flag, which also fails runs whose tube slid > 3 mm in the hand.
+    # "task_outcome" counts only the task: inserted to depth, aligned, settled.
+    recorder_success_label: str = "recorded"
 
     def validate(self) -> None:
         for f in fields(self):
@@ -105,6 +109,8 @@ class ModelConfig:
             raise ValueError("recorder_query_fraction must be in [0, 1]")
         if self.recorder_query_fraction and not self.recorder_query_phase:
             raise ValueError("recorder_query_fraction needs recorder_query_phase")
+        if self.recorder_success_label not in ("recorded", "task_outcome"):
+            raise ValueError("recorder_success_label must be 'recorded' or 'task_outcome'")
         if not 0 <= self.dropout < 1:
             raise ValueError("dropout must be in [0, 1)")
         for name in ("min_std", "translation_scale", "rotation_scale", "bias_bound"):

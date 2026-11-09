@@ -385,6 +385,17 @@ def _frame_recorder(
     return recorder, indices, body_paths
 
 
+TASK_OUTCOME_CHECKS = ("insertion_depth", "tube_axis_alignment", "final_translation_settled", "final_rotation_settled")
+
+
+def task_outcome_success(outcome: dict[str, Any]) -> bool | None:
+    """Task success: inserted to depth, aligned and settled; in-hand slip and grip contact are not part of it."""
+    checks = outcome.get("checks")
+    if not isinstance(checks, dict) or any(type(checks.get(name)) is not bool for name in TASK_OUTCOME_CHECKS):
+        return None
+    return all(checks[name] for name in TASK_OUTCOME_CHECKS)
+
+
 def _query_cutoff_indices(frames: list[dict[str, Any]], phase: str, fraction: float) -> tuple[np.ndarray, float]:
     """Raw frame indices visible at the query: those up to start(phase) + fraction * duration(phase)."""
     if phase not in _PHASE_IDS:
@@ -853,7 +864,10 @@ def import_labutopia_episode(
         final_pose = base_inverse @ (np.asarray(last["positions"][tube_index], dtype=np.float64) - base_position)
         final_rotation = base_inverse @ _rotation(np.asarray(last["orientations_wxyz"][tube_index], dtype=np.float64))
     final_rotvec = Rotation.from_matrix(final_rotation).as_rotvec().astype(np.float32)
-    success_value = outcome.get("experiment_success", outcome.get("task_success", outcome.get("success")))
+    if cfg.recorder_success_label == "task_outcome":
+        success_value = task_outcome_success(outcome)
+    else:
+        success_value = outcome.get("experiment_success", outcome.get("task_success", outcome.get("success")))
     success_valid = isinstance(success_value, bool)
     targets = {
         "poses": np.concatenate([final_pose.astype(np.float32), final_rotvec])[None],
@@ -894,7 +908,7 @@ def import_labutopia_episode(
         "field_disposition": {
             "model_input": ["frames[].joint_positions", "frames[].joint_velocities", "frames[].joint_targets", "frames[].applied_targets"],
             "oracle_only_input": ["frames[].positions", "frames[].orientations_wxyz", "frames[].grasp_contacts", "actual_pose_samples_480hz[]"],
-            "training_target": ["final tube pose", "outcome experiment_success/task_success/success"],
+            "training_target": ["final tube pose", f"success label: {cfg.recorder_success_label}"],
             "archive_only": ["all unprojected/unknown JSON leaves, 480 Hz source trace, geometry audits, run configuration, source hashes"],
             "raw_source_preserved": True,
         },

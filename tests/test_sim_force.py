@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import numpy as np
@@ -88,3 +89,42 @@ def test_query_cutoff_fraction_one_keeps_the_whole_final_phase(tmp_path):
 def test_query_cutoff_rejects_unknown_phase(tmp_path):
     with pytest.raises(ValueError, match="not a registered LabUtopia phase"):
         _import(tmp_path, phase="no_such_phase")
+
+
+def _import_with_outcome(tmp_path, checks, label):
+    motion_path, _, _ = _episode_files(tmp_path)
+    outcome = {"experiment_success": False, "held_relative_slip_m": 0.008, "checks": checks}
+    motion_path.with_name("outcome.json").write_text(json.dumps(outcome))
+    base = _config("sim_force")
+    config = replace(base, model=replace(base.model, recorder_success_label=label))
+    output = tmp_path / "dataset"
+    result = import_labutopia_episode(
+        motion_path, output, config=config, system_id="system-001", episode_id="episode-001", policy="sim_force",
+    )
+    return config, output, read_npz(output / result["episode"])
+
+
+SEATED_BUT_SLIPPED = {"insertion_depth": True, "tube_axis_alignment": True, "held_relative_slip": False,
+                      "final_translation_settled": True, "final_rotation_settled": True,
+                      "bilateral_contact_fraction": False}
+
+
+def test_task_outcome_label_counts_a_seated_tube_as_success_despite_in_hand_slip(tmp_path):
+    config, output, arrays = _import_with_outcome(tmp_path, SEATED_BUT_SLIPPED, "task_outcome")
+    assert float(arrays["target__future_success"]) == 1.0 and bool(arrays["target__future_success_valid"])
+    EpisodeDataset(output, "train", config)
+    with pytest.raises(ValueError, match="success label differs"):
+        EpisodeDataset(output, "train", replace(config, model=replace(config.model, recorder_success_label="recorded")))
+
+
+def test_task_outcome_label_fails_a_jam_and_recorded_label_is_unchanged(tmp_path):
+    jam = dict(SEATED_BUT_SLIPPED, insertion_depth=False)
+    _, _, arrays = _import_with_outcome(tmp_path / "jam", jam, "task_outcome")
+    assert float(arrays["target__future_success"]) == 0.0
+    _, _, arrays = _import_with_outcome(tmp_path / "recorded", SEATED_BUT_SLIPPED, "recorded")
+    assert float(arrays["target__future_success"]) == 0.0
+
+
+def test_task_outcome_label_is_invalid_without_checks(tmp_path):
+    _, _, arrays = _import_with_outcome(tmp_path, {"insertion_depth": True}, "task_outcome")
+    assert not bool(arrays["target__future_success_valid"])
