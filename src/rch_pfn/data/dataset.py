@@ -125,6 +125,8 @@ def validate_manifest(root: str | Path, config: Config | None = None) -> dict[st
         requested_query = (effective_config.model.recorder_query_phase, effective_config.model.recorder_query_fraction)
         if manifest_query[0] != requested_query[0] or float(manifest_query[1]) != float(requested_query[1]):
             raise ValueError("LabUtopia manifest query cutoff differs from the requested model config")
+        if manifest_model.get("recorder_success_label", "recorded") != effective_config.model.recorder_success_label:
+            raise ValueError("LabUtopia manifest success label differs from the requested model config")
         if not effective_config.model.recorder_enabled:
             raise ValueError("LabUtopia datasets require model.recorder_enabled=true")
 
