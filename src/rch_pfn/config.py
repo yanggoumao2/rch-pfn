@@ -8,6 +8,13 @@ from typing import Any
 
 import yaml
 
+# deployable: robot joints and commands only.
+# sim_force: deployable plus simulator finger contacts (force, points, normals, separations),
+#   robot body poses and controller phase; the tube pose and the hand/tube trace stay hidden,
+#   because the success label is computed from the tube pose relative to the hand.
+# recorder_oracle: every recorder stream, including the tube pose.
+RECORDER_POLICIES = frozenset({"deployable", "sim_force", "recorder_oracle"})
+
 
 @dataclass
 class ModelConfig:
@@ -62,6 +69,12 @@ class ModelConfig:
     # statistics stored as model buffers (2026-11-09). Without it, deployable inputs differ
     # across episodes by ~0.1-1% of their magnitude and the model ignored them.
     input_normalization: bool = False
+    # Query cutoff for LabUtopia import (2026-11-09). "" keeps every frame, so the query is at
+    # the end of the episode. Otherwise evidence stops at the start of this phase plus
+    # recorder_query_fraction of its duration; the success and final-pose targets still
+    # describe the end of the episode.
+    recorder_query_phase: str = ""
+    recorder_query_fraction: float = 0.0
 
     def validate(self) -> None:
         for f in fields(self):
@@ -86,8 +99,12 @@ class ModelConfig:
             raise ValueError("vision_freeze only applies to a pretrained vision_backbone")
         if self.rounds not in (1, 2):
             raise ValueError("rounds must be 1 or 2")
-        if self.recorder_policy not in {"deployable", "recorder_oracle"}:
-            raise ValueError("recorder_policy must be deployable or recorder_oracle")
+        if self.recorder_policy not in RECORDER_POLICIES:
+            raise ValueError(f"recorder_policy must be one of {sorted(RECORDER_POLICIES)}")
+        if not 0 <= self.recorder_query_fraction <= 1:
+            raise ValueError("recorder_query_fraction must be in [0, 1]")
+        if self.recorder_query_fraction and not self.recorder_query_phase:
+            raise ValueError("recorder_query_fraction needs recorder_query_phase")
         if not 0 <= self.dropout < 1:
             raise ValueError("dropout must be in [0, 1)")
         for name in ("min_std", "translation_scale", "rotation_scale", "bias_bound"):

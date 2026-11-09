@@ -1,0 +1,193 @@
+{
+  "purpose": "overfit gate diagnostic; train-set memorization, not generalization",
+  "config": "configs/labutopia_deployable_dinov2_b1_norm.yaml",
+  "data": "data/pipeline-physics-20261108",
+  "episodes": 16,
+  "successes": 8,
+  "steps": 600,
+  "batch_size": 1,
+  "learning_rate": 0.0001,
+  "prediction_weight": 30.0,
+  "input_normalization": true,
+  "overrides": {},
+  "pass_brier": 0.05,
+  "passed": false,
+  "history": [
+    {
+      "step": 100,
+      "loss": 67.72099304199219,
+      "prediction_nll": 2.230232000350952,
+      "state_nll": -0.303923100233078,
+      "gradient_norm": 336.6881408691406,
+      "elapsed_seconds": 105.57251520873979,
+      "brier": 0.24465239870488964,
+      "p_std": 0.20902118202097966,
+      "p_success_mean": 0.888436034321785,
+      "p_failure_mean": 0.6470099315047264,
+      "accuracy_at_0.5": 0.75
+    },
+    {
+      "step": 200,
+      "loss": 2.4828944206237793,
+      "prediction_nll": 0.0019474029541015625,
+      "state_nll": 1.5098870992660522,
+      "gradient_norm": 10.800240516662598,
+      "elapsed_seconds": 219.70544379204512,
+      "brier": 0.21993260684625998,
+      "p_std": 0.4033142826260448,
+      "p_success_mean": 0.9331636354327202,
+      "p_failure_mean": 0.4674559870327357,
+      "accuracy_at_0.5": 0.75
+    },
+    {
+      "step": 300,
+      "loss": 4.316599369049072,
+      "prediction_nll": 0.15771794319152832,
+      "state_nll": -0.7610016465187073,
+      "gradient_norm": 267.4293518066406,
+      "elapsed_seconds": 334.80944398697466,
+      "brier": 0.19347456322749762,
+      "p_std": 0.37011473104237863,
+      "p_success_mean": 0.8557372987270355,
+      "p_failure_mean": 0.428360747093393,
+      "accuracy_at_0.5": 0.75
+    },
+    {
+      "step": 400,
+      "loss": 1.8364512920379639,
+      "prediction_nll": 0.1081845760345459,
+      "state_nll": -1.5278410911560059,
+      "gradient_norm": 76.26859283447266,
+      "elapsed_seconds": 450.79155274573714,
+      "brier": 0.2065523443120335,
+      "p_std": 0.3873702520792159,
+      "p_success_mean": 0.8972680121660233,
+      "p_failure_mean": 0.4499730862007709,
+      "accuracy_at_0.5": 0.75
+    },
+    {
+      "step": 500,
+      "loss": 59.000396728515625,
+      "prediction_nll": 2.009960889816284,
+      "state_nll": -1.7749847173690796,
+      "gradient_norm": 301.3371887207031,
+      "elapsed_seconds": 566.5801988751628,
+      "brier": 0.19652522174712064,
+      "p_std": 0.37453093373062296,
+      "p_success_mean": 0.8661934956908226,
+      "p_failure_mean": 0.43372234330308856,
+      "accuracy_at_0.5": 0.75
+    },
+    {
+      "step": 600,
+      "loss": 89.2851791381836,
+      "prediction_nll": 2.995609760284424,
+      "state_nll": -1.3725703954696655,
+      "gradient_norm": 469.30352783203125,
+      "elapsed_seconds": 682.0271117337979,
+      "brier": 0.2263659910265862,
+      "p_std": 0.4106036030992598,
+      "p_success_mean": 0.9488004669547081,
+      "p_failure_mean": 0.47467575568225584,
+      "accuracy_at_0.5": 0.75
+    }
+  ],
+  "samples": [
+    {
+      "episode": "episodes/sweep-fric-070/e0.npz",
+      "label": 1,
+      "p_success": 0.9487999677658081,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-fric-080/e0.npz",
+      "label": 1,
+      "p_success": 0.9488005638122559,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-fric-090/e0.npz",
+      "label": 1,
+      "p_success": 0.9488002061843872,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-grid-0100um-f070/e0.npz",
+      "label": 1,
+      "p_success": 0.9488002061843872,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-grid-0100um-f080/e0.npz",
+      "label": 1,
+      "p_success": 0.948800265789032,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-grid-0100um-f090/e0.npz",
+      "label": 1,
+      "p_success": 0.9488009214401245,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-grid-0300um-f090/e0.npz",
+      "label": 1,
+      "p_success": 0.9488009214401245,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-grid-0400um-f070/e0.npz",
+      "label": 1,
+      "p_success": 0.9488006830215454,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-fric-030/e0.npz",
+      "label": 0,
+      "p_success": 0.001193322939798236,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-fric-040/e0.npz",
+      "label": 0,
+      "p_success": 0.00047413341235369444,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-grid-0100um-f050/e0.npz",
+      "label": 0,
+      "p_success": 0.9487999677658081,
+      "correct_at_0.5": false
+    },
+    {
+      "episode": "episodes/sweep-grid-0200um-f060/e0.npz",
+      "label": 0,
+      "p_success": 0.0001979921362362802,
+      "correct_at_0.5": true
+    },
+    {
+      "episode": "episodes/sweep-grid-0200um-f090/e0.npz",
+      "label": 0,
+      "p_success": 0.9487985968589783,
+      "correct_at_0.5": false
+    },
+    {
+      "episode": "episodes/sweep-grid-0300um-f070/e0.npz",
+      "label": 0,
+      "p_success": 0.9488000869750977,
+      "correct_at_0.5": false
+    },
+    {
+      "episode": "episodes/sweep-grid-0400um-f050/e0.npz",
+      "label": 0,
+      "p_success": 0.9487998485565186,
+      "correct_at_0.5": false
+    },
+    {
+      "episode": "episodes/sweep-grid-0400um-f060/e0.npz",
+      "label": 0,
+      "p_success": 0.000342096813255921,
+      "correct_at_0.5": true
+    }
+  ]
+}

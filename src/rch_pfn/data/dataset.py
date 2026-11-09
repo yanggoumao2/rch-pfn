@@ -120,6 +120,11 @@ def validate_manifest(root: str | Path, config: Config | None = None) -> dict[st
         manifest_policy = manifest_config.get("model", {}).get("recorder_policy")
         if manifest_policy != effective_config.model.recorder_policy:
             raise ValueError("LabUtopia manifest recorder policy differs from the requested model policy")
+        manifest_model = manifest_config.get("model", {})
+        manifest_query = (manifest_model.get("recorder_query_phase", ""), manifest_model.get("recorder_query_fraction", 0.0))
+        requested_query = (effective_config.model.recorder_query_phase, effective_config.model.recorder_query_fraction)
+        if manifest_query[0] != requested_query[0] or float(manifest_query[1]) != float(requested_query[1]):
+            raise ValueError("LabUtopia manifest query cutoff differs from the requested model config")
         if not effective_config.model.recorder_enabled:
             raise ValueError("LabUtopia datasets require model.recorder_enabled=true")
 
@@ -193,6 +198,11 @@ def validate_manifest(root: str | Path, config: Config | None = None) -> dict[st
                 if name in recorder
             ):
                 raise ValueError("deployable LabUtopia records cannot expose simulator-only fields")
+            if manifest_policy == "sim_force" and (
+                np.asarray(recorder["body_valid"], dtype=bool)[:, -1].any()
+                or ("trace_valid" in recorder and np.asarray(recorder["trace_valid"], dtype=bool).any())
+            ):
+                raise ValueError("sim_force LabUtopia records cannot expose the tube pose or the hand/tube trace")
 
     episode_systems = {item["system_id"] for item in episodes}
     if episode_systems != set(system_split):

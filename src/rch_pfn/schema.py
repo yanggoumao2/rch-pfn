@@ -112,6 +112,12 @@ class RecorderEvidenceBatch(TensorRecord):
                 raise ValueError(
                     "deployable recorder policy forbids simulator body, contact, phase, and trace inputs"
                 )
+        if cfg.recorder_policy == "sim_force":
+            # The tube is the last body in the canonical recorder order; its pose defines the label.
+            tube_visible = self.body_valid[..., -1].any()
+            trace_visible = self.trace_valid is not None and self.trace_valid.any()
+            if bool(tube_visible) or bool(trace_visible):
+                raise ValueError("sim_force recorder policy forbids tube pose and hand/tube trace inputs")
         for field in fields(self):
             value = getattr(self, field.name)
             if isinstance(value, Tensor) and value.is_floating_point() and not torch.isfinite(value).all():

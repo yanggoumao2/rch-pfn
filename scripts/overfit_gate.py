@@ -66,6 +66,8 @@ def main() -> None:
     chosen = list(np.flatnonzero(labels == 1)[:half]) + list(np.flatnonzero(labels == 0)[:half])
     items = [dataset[int(i)] for i in chosen]
     y = labels[chosen]
+    names = [str(dataset.records[int(i)]["path"]) for i in chosen]
+    last_probs: list[float] = []
 
     model = RCHPFN(cfg.model)
     if model.normalizer is not None:
@@ -87,6 +89,7 @@ def main() -> None:
                 pred = model(evidence, target.future_actions).prediction
                 probs.append(float((pred["mixture_logits"].softmax(-1) * pred["success_logits"].sigmoid()).sum(-1)))
         model.train()
+        last_probs[:] = probs
         probs = np.asarray(probs)
         return {
             "brier": float(((probs - y) ** 2).mean()),
@@ -123,6 +126,9 @@ def main() -> None:
         "learning_rate": cfg.train.learning_rate, "prediction_weight": cfg.train.prediction_weight,
         "input_normalization": cfg.model.input_normalization, "overrides": overrides, "pass_brier": a.pass_brier,
         "passed": final["brier"] < a.pass_brier, "history": history,
+        # Final per-episode success probability, to see which episodes stay unresolved.
+        "samples": [{"episode": n, "label": int(t), "p_success": p, "correct_at_0.5": (p > 0.5) == (t == 1)}
+                    for n, t, p in zip(names, y.tolist(), last_probs)],
     }
     a.output.parent.mkdir(parents=True, exist_ok=True)
     a.output.write_text(json.dumps(report, indent=2) + "\n")
