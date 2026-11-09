@@ -1,0 +1,100 @@
+{
+  "purpose": "overfit gate diagnostic; train-set memorization, not generalization",
+  "config": "configs/labutopia_deployable_dinov2_b1_norm.yaml",
+  "data": "data/pipeline-physics-20261108",
+  "episodes": 16,
+  "successes": 8,
+  "steps": 600,
+  "batch_size": 1,
+  "learning_rate": 0.0001,
+  "prediction_weight": 1.0,
+  "input_normalization": true,
+  "overrides": {
+    "state_weight": 0.0,
+    "round1_weight": 0.0,
+    "vision_weight": 0.0,
+    "geometry_weight": 0.0
+  },
+  "pass_brier": 0.05,
+  "passed": false,
+  "history": [
+    {
+      "step": 100,
+      "loss": 2.768540859222412,
+      "prediction_nll": 2.768540859222412,
+      "state_nll": 5.094658851623535,
+      "gradient_norm": 11.806661605834961,
+      "elapsed_seconds": 116.6686956952326,
+      "brier": 0.4395151583634651,
+      "p_std": 1.9241062002759417e-05,
+      "p_success_mean": 0.9353486746549606,
+      "p_failure_mean": 0.9353344440460205,
+      "accuracy_at_0.5": 0.5
+    },
+    {
+      "step": 200,
+      "loss": 2.735111713409424,
+      "prediction_nll": 2.735111713409424,
+      "state_nll": 5.50813102722168,
+      "gradient_norm": 11.349252700805664,
+      "elapsed_seconds": 239.02210976788774,
+      "brier": 0.4347206804289623,
+      "p_std": 0.00017775431700421372,
+      "p_success_mean": 0.9299490377306938,
+      "p_failure_mean": 0.9298032969236374,
+      "accuracy_at_0.5": 0.5
+    },
+    {
+      "step": 300,
+      "loss": 0.04285764694213867,
+      "prediction_nll": 0.04285764694213867,
+      "state_nll": 19.597515106201172,
+      "gradient_norm": 0.5219202041625977,
+      "elapsed_seconds": 361.29814081219956,
+      "brier": 0.23076709796396422,
+      "p_std": 0.41468827159195265,
+      "p_success_mean": 0.959013432264328,
+      "p_failure_mean": 0.4801726816658629,
+      "accuracy_at_0.5": 0.75
+    },
+    {
+      "step": 400,
+      "loss": 0.03530168533325195,
+      "prediction_nll": 0.03530168533325195,
+      "state_nll": 18.88397216796875,
+      "gradient_norm": 0.4418060779571533,
+      "elapsed_seconds": 483.65551935788244,
+      "brier": 0.2335852016659103,
+      "p_std": 0.4176574635346357,
+      "p_success_mean": 0.9653713405132294,
+      "p_failure_mean": 0.4831020425117458,
+      "accuracy_at_0.5": 0.75
+    },
+    {
+      "step": 500,
+      "loss": 3.1300158500671387,
+      "prediction_nll": 3.1300158500671387,
+      "state_nll": 19.08295249938965,
+      "gradient_norm": 11.748503684997559,
+      "elapsed_seconds": 605.8984880149364,
+      "brier": 0.22962106785913147,
+      "p_std": 0.4138777877897006,
+      "p_success_mean": 0.9563890695571899,
+      "p_failure_mean": 0.4784841850414523,
+      "accuracy_at_0.5": 0.75
+    },
+    {
+      "step": 600,
+      "loss": 4.461612701416016,
+      "prediction_nll": 4.461612701416016,
+      "state_nll": 22.786964416503906,
+      "gradient_norm": 14.537003517150879,
+      "elapsed_seconds": 728.1496916562319,
+      "brier": 0.24412339773158154,
+      "p_std": 0.42766035419461323,
+      "p_success_mean": 0.9880318716168404,
+      "p_failure_mean": 0.49421222541786847,
+      "accuracy_at_0.5": 0.75
+    }
+  ]
+}
