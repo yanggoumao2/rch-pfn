@@ -16,7 +16,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - exercised only without calibrated RGB support
     h5py = None  # type: ignore[assignment]
 
-from ..config import Config
+from ..config import RECORDER_POLICIES, Config
 from .dataset import (
     LABUTOPIA_BACKEND,
     MANIFEST_VERSION,
@@ -195,8 +195,9 @@ def _select_frames(
     ):
         raise ValueError("available recorder frame indices must be unique and strictly increasing")
     phase_ids = [str(frame.get("phase", "")) for frame in frames]
+    # Only boundaries up to the last available frame matter; a query cutoff drops later ones.
     phase_boundaries = {
-        index for index in range(1, len(frames)) if phase_ids[index] != phase_ids[index - 1]
+        index for index in range(1, int(available[-1]) + 1) if phase_ids[index] != phase_ids[index - 1]
     }
     available_set = set(available.tolist())
     if not phase_boundaries <= available_set:
@@ -374,7 +375,34 @@ def _frame_recorder(
         recorder["phase_valid"][:] = False
         if "trace_valid" in recorder:
             recorder["trace_valid"][:] = False
+    elif policy == "sim_force":
+        # Keep finger contacts, robot link poses and controller phase. Hide the tube pose and the
+        # hand/tube trace: the success label is the tube's slip relative to the hand.
+        _, _, tube_index = _body_indices(body_paths, body_count)
+        recorder["body_valid"][:, tube_index] = False
+        if "trace_valid" in recorder:
+            recorder["trace_valid"][:] = False
     return recorder, indices, body_paths
+
+
+def _query_cutoff_indices(frames: list[dict[str, Any]], phase: str, fraction: float) -> tuple[np.ndarray, float]:
+    """Raw frame indices visible at the query: those up to start(phase) + fraction * duration(phase)."""
+    if phase not in _PHASE_IDS:
+        raise ValueError(f"recorder_query_phase {phase!r} is not a registered LabUtopia phase")
+    phases = [str(row.get("phase", "")) for row in frames]
+    times = np.asarray([row["time"] for row in frames], dtype=np.float64)
+    members = [index for index, name in enumerate(phases) if name == phase]
+    if not members:
+        raise ValueError(f"episode has no {phase!r} phase to place the query in")
+    first = members[0]
+    if any(phases[index] != phase for index in range(first, members[-1] + 1)):
+        raise ValueError(f"phase {phase!r} must be one contiguous segment")
+    end_time = times[members[-1] + 1] if members[-1] + 1 < len(frames) else times[members[-1]]
+    cutoff = float(times[first] + fraction * (end_time - times[first]))
+    visible = np.flatnonzero(times <= cutoff + 1e-9)
+    if len(visible) < 2:
+        raise ValueError("query cutoff leaves fewer than two frames of evidence")
+    return visible.astype(np.int64), cutoff
 
 
 def _decode_h5_text(value: Any) -> str:
@@ -661,8 +689,8 @@ def import_labutopia_episode(
         outcome_bytes, outcome = _json_bytes(outcome_path)
     if not isinstance(outcome, dict):
         outcome = {}
-    if policy not in {"deployable", "recorder_oracle"}:
-        raise ValueError("policy must be deployable or recorder_oracle")
+    if policy not in RECORDER_POLICIES:
+        raise ValueError(f"policy must be one of {sorted(RECORDER_POLICIES)}")
     effective_config = replace(
         config,
         model=replace(config.model, recorder_enabled=True, recorder_policy=policy),
@@ -677,6 +705,24 @@ def import_labutopia_episode(
         if len(calibrated_rgb["camera_names"]) > effective_config.model.max_cameras:
             raise ValueError("calibrated RGB camera count exceeds model.max_cameras")
         available_indices = calibrated_rgb["source_frame_indices"]
+    query_cutoff = None
+    if effective_config.model.recorder_query_phase:
+        if not isinstance(motion.get("frames"), list) or not motion["frames"]:
+            raise ValueError("motion.json must contain a nonempty frames array")
+        visible, cutoff_time = _query_cutoff_indices(
+            motion["frames"],
+            effective_config.model.recorder_query_phase,
+            effective_config.model.recorder_query_fraction,
+        )
+        if available_indices is not None:
+            visible = np.intersect1d(np.asarray(available_indices, dtype=np.int64), visible)
+        available_indices = visible
+        query_cutoff = {
+            "phase": effective_config.model.recorder_query_phase,
+            "fraction": effective_config.model.recorder_query_fraction,
+            "time_s": cutoff_time,
+            "last_visible_frame": int(visible[-1]),
+        }
     recorder, frame_indices, body_paths = _frame_recorder(
         motion, effective_config, policy, available_indices
     )
@@ -784,7 +830,8 @@ def import_labutopia_episode(
         sensor["robots"][:, cfg.recorder_joint_count : 2 * cfg.recorder_joint_count] = joint_velocities
     else:
         sensor["robots"][:, :] = np.concatenate([joint_positions, joint_velocities], axis=-1)[:, : cfg.robot_dim]
-    if policy == "recorder_oracle":
+    if policy in {"recorder_oracle", "sim_force"}:
+        # Base and hand are robot bodies, so sim_force may anchor on them too.
         base_orientations = recorder["body_orientations_wxyz"]
         base_positions = recorder["body_positions"]
         for index in range(count):
@@ -794,8 +841,17 @@ def import_labutopia_episode(
                 sensor["anchor_poses"][index, anchor_index, :3, :3] = rotation
                 sensor["anchor_poses"][index, anchor_index, :3, 3] = base_positions[index, body_index]
 
-    final_pose = recorder["body_positions"][-1, tube_index]
-    final_rotation = _rotation(recorder["body_orientations_wxyz"][-1, tube_index])
+    if query_cutoff is None:
+        final_pose = recorder["body_positions"][-1, tube_index]
+        final_rotation = _rotation(recorder["body_orientations_wxyz"][-1, tube_index])
+    else:
+        # Evidence stops at the query, but the pose target is still the end of the episode,
+        # expressed in the same initial-base frame as the evidence.
+        first, last = frames[int(frame_indices[0])], frames[-1]
+        base_position = np.asarray(first["positions"][base_index], dtype=np.float64)
+        base_inverse = _rotation(np.asarray(first["orientations_wxyz"][base_index], dtype=np.float64)).T
+        final_pose = base_inverse @ (np.asarray(last["positions"][tube_index], dtype=np.float64) - base_position)
+        final_rotation = base_inverse @ _rotation(np.asarray(last["orientations_wxyz"][tube_index], dtype=np.float64))
     final_rotvec = Rotation.from_matrix(final_rotation).as_rotvec().astype(np.float32)
     success_value = outcome.get("experiment_success", outcome.get("task_success", outcome.get("success")))
     success_valid = isinstance(success_value, bool)
@@ -823,6 +879,9 @@ def import_labutopia_episode(
         "joint_order": [f"panda_joint{i}" for i in range(1, 8)] + ["panda_finger_joint1", "panda_finger_joint2"],
         "contact_pairs": ["left_finger->tube", "right_finger->tube"],
         "selected_frame_indices": frame_indices.tolist(),
+        "query_cutoff": query_cutoff,
+        "sim_force_hidden": ["TubeReference body pose", "actual_pose_samples_480hz hand/tube trace"]
+        if policy == "sim_force" else None,
         "raw_frames": len(frames),
         "model_frames": count,
         "raw_trace_samples": len(motion.get("actual_pose_samples_480hz", [])),

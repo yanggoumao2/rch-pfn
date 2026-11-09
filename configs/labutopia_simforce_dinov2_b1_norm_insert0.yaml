@@ -1,0 +1,17 @@
+# sim_force inputs (finger contacts, robot bodies, phase; tube pose hidden), frozen DINOv2, batch 1, input standardization. Query: insert 0.0 (2026-11-09).
+model:
+  action_dim: 9
+  robot_dim: 18
+  max_frames: 256
+  recorder_trace_frames: 256
+  recorder_enabled: true
+  recorder_policy: sim_force
+  patch_size: 14
+  vision_backbone: dinov2_vits14
+  vision_freeze: true
+  input_normalization: true
+  recorder_query_phase: insert
+  recorder_query_fraction: 0.0
+train:
+  batch_size: 1
+  vision_weights: /home/yxy/data/models/dinov2/dinov2_vits14_pretrain.pth
