@@ -1,0 +1,15 @@
+# LabUtopia deployable channels, frozen DINOv2 ViT-S/14, batch 1, input standardization from train statistics (2026-11-09).
+model:
+  action_dim: 9
+  robot_dim: 18
+  max_frames: 256
+  recorder_trace_frames: 256
+  recorder_enabled: true
+  recorder_policy: deployable
+  patch_size: 14
+  vision_backbone: dinov2_vits14
+  vision_freeze: true
+  input_normalization: true
+train:
+  batch_size: 1
+  vision_weights: /home/yxy/data/models/dinov2/dinov2_vits14_pretrain.pth

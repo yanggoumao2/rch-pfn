@@ -19,6 +19,7 @@ from .config import Config, config_from_dict
 from .data import EpisodeDataset, collate_episodes
 from .losses import ResearchLoss, aligned_pose_targets, match_entities, scales
 from .model import RCHPFN
+from .normalization import compute_input_statistics, statistics_summary
 from .pretrained import load_dinov2_vits14
 
 
@@ -253,6 +254,14 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
             raise ValueError("model.vision_backbone needs train.vision_weights for a fresh run")
         else:
             backbone = load_dinov2_vits14(model.visual, cfg.train.vision_weights)
+    normalization = None
+    if model.normalizer is not None:
+        if resume or init_from:
+            normalization = "restored checkpoint"
+        else:
+            stats = compute_input_statistics(training)
+            model.normalizer.set_statistics(stats)
+            normalization = {"source": "train split", **statistics_summary(stats)}
     model = model.to(device)
     # The appearance teacher starts as the (possibly pretrained) visual encoder.
     teacher = copy.deepcopy(model.visual).eval().requires_grad_(False)
@@ -317,6 +326,7 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
             "parameters": sum(p.numel() for p in model.parameters()),
             "trainable_parameters": sum(p.numel() for p in model.parameters() if p.requires_grad),
             "vision_backbone": backbone,
+            "input_normalization": normalization,
             "device": str(device),
             "resume": str(resume) if resume else None,
             "initialization": str(init_from) if init_from else "random",

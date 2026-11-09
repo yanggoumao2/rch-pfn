@@ -58,6 +58,10 @@ class ModelConfig:
     recorder_policy: str = "deployable"
     recorder_force_scale: float = 10.0
     recorder_velocity_scale: float = 2.0
+    # Per-channel standardization of proprioception and actions with training-split
+    # statistics stored as model buffers (2026-11-09). Without it, deployable inputs differ
+    # across episodes by ~0.1-1% of their magnitude and the model ignored them.
+    input_normalization: bool = False
 
     def validate(self) -> None:
         for f in fields(self):

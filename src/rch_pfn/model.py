@@ -13,6 +13,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from .config import ModelConfig
+from .normalization import InputNormalizer
 from .recorder_encoder import RecorderEncoder
 from .schema import EvidenceBatch, JointBelief, ModelOutput
 
@@ -426,6 +427,8 @@ class RCHPFN(nn.Module):
             else None
         )
         self.recorder_null = nn.Parameter(torch.zeros(1, 1, d)) if cfg.recorder_enabled else None
+        # Absent unless enabled, so existing checkpoints keep loading strictly.
+        self.normalizer = InputNormalizer(cfg) if cfg.input_normalization else None
         n = cfg.slots + 2
         edge = torch.ones(n, n, dtype=torch.bool).fill_diagonal_(False).nonzero().T
         self.register_buffer("edge_index", edge, persistent=False)
@@ -470,6 +473,10 @@ class RCHPFN(nn.Module):
         if not isinstance(evidence, EvidenceBatch):
             raise TypeError("model requires EvidenceBatch, never a dictionary containing GT")
         evidence.validate(self.cfg)
+        if self.normalizer is not None:
+            evidence = self.normalizer(evidence)
+            if future_actions is not None:
+                future_actions = self.normalizer.scale("actions", future_actions)
         cfg, edge = self.cfg, self.edge_index
         visual = self.visual(evidence)
         anchors = self.anchor(evidence.anchor_poses.flatten(-2))
