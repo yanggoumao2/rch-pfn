@@ -1,0 +1,6 @@
+val (47, 8 failures), last.pt:
+base           AUROC q0 0.942 q1 0.942, p(success) ~0.89 for every example
+lr3e5          AUROC q0 0.936 q1 0.933, p(success) ~0.91 for every example
+lr3e5-std05    AUROC q0 0.939 q1 0.933, p(success) ~0.94 for every example
+train (241, 29 failures), lr3e5-std05: AUROC q0 0.910 q1 0.913, p(success) ~0.94 for every example
+Reading: ranking signal exists, but the predicted probability barely moves from the base rate (not calibrated).
