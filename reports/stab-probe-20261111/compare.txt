@@ -1,0 +1,44 @@
+== simforce-insert50-1k-20261109  steps=1000
+     1- 200 loss med   0.32 max   6.80 spikes(>med+3)   9 state med  -0.94 pred med  0.67 grad med    68.8 max   806.0
+   201- 400 loss med  -0.45 max   6.47 spikes(>med+3)   9 state med  -1.36 pred med  0.43 grad med   117.1 max  1137.1
+   401- 600 loss med  -0.50 max  13.49 spikes(>med+3)   8 state med  -1.24 pred med  0.38 grad med   127.5 max  2892.6
+   601- 800 loss med  -0.71 max   7.18 spikes(>med+3)  10 state med  -1.54 pred med  0.53 grad med   152.9 max  2664.0
+   801-1000 loss med  -0.41 max   6.80 spikes(>med+3)   2 state med  -1.26 pred med  0.62 grad med   152.1 max  2059.3
+  val 000200: loss 0.511 state -0.818 pred 0.694 round1 -0.072 brier 0.250 rmse_m 0.0121
+  val 000400: loss 0.402 state -0.932 pred 0.811 round1 -0.120 brier 0.298 rmse_m 0.0112
+  val 000600: loss 0.751 state -0.508 pred 0.775 round1 0.272 brier 0.285 rmse_m 0.0109
+  val 000800: loss 0.542 state -0.496 pred 0.692 round1 0.201 brier 0.249 rmse_m 0.0115
+  val 001000: loss 0.663 state -0.369 pred 0.749 round1 0.381 brier 0.274 rmse_m 0.0109
+== stab-probe-20261111-base  steps=1000
+     1- 200 loss med  -0.35 max   8.33 spikes(>med+3)  22 state med  -0.86 pred med  0.04 grad med    58.8 max   766.9
+   201- 400 loss med  -0.55 max  10.22 spikes(>med+3)  27 state med  -1.03 pred med  0.08 grad med    96.3 max  1037.1
+   401- 600 loss med  -0.73 max   8.24 spikes(>med+3)  26 state med  -1.11 pred med  0.14 grad med   112.5 max  1821.7
+   601- 800 loss med  -1.09 max  12.11 spikes(>med+3)  31 state med  -1.25 pred med  0.10 grad med   121.7 max  2716.0
+   801-1000 loss med  -1.47 max   7.78 spikes(>med+3)  21 state med  -1.43 pred med  0.09 grad med   147.6 max  2677.1
+  val 000200: loss 0.505 state -0.664 pred 0.553 round1 -0.142 brier 0.156 rmse_m 0.0179
+  val 000400: loss -0.251 state -1.136 pred 0.501 round1 -0.645 brier 0.150 rmse_m 0.0161
+  val 000600: loss -0.119 state -0.878 pred 0.461 round1 -0.423 brier 0.142 rmse_m 0.0154
+  val 000800: loss 0.416 state -0.340 pred 0.467 round1 0.055 brier 0.144 rmse_m 0.0154
+  val 001000: loss 0.576 state -0.148 pred 0.469 round1 0.263 brier 0.144 rmse_m 0.0164
+== stab-probe-20261111-lr3e5  steps=1000
+     1- 200 loss med  -0.15 max  11.36 spikes(>med+3)  22 state med  -0.79 pred med  0.09 grad med    56.6 max   879.6
+   201- 400 loss med  -0.93 max   7.65 spikes(>med+3)  25 state med  -1.38 pred med  0.06 grad med    85.0 max   690.4
+   401- 600 loss med  -0.71 max   9.07 spikes(>med+3)  27 state med  -1.19 pred med  0.08 grad med   113.7 max  1239.6
+   601- 800 loss med  -1.17 max  12.99 spikes(>med+3)  29 state med  -1.57 pred med  0.11 grad med   123.2 max  2935.2
+   801-1000 loss med  -1.51 max   9.55 spikes(>med+3)  19 state med  -1.80 pred med  0.08 grad med   160.3 max  2123.6
+  val 000200: loss 0.328 state -0.834 pred 0.537 round1 -0.297 brier 0.154 rmse_m 0.0150
+  val 000400: loss 0.268 state -0.817 pred 0.502 round1 -0.407 brier 0.150 rmse_m 0.0161
+  val 000600: loss 0.152 state -0.882 pred 0.472 round1 -0.430 brier 0.145 rmse_m 0.0153
+  val 000800: loss -0.042 state -1.045 pred 0.495 round1 -0.568 brier 0.149 rmse_m 0.0147
+  val 001000: loss -0.383 state -1.297 pred 0.488 round1 -0.813 brier 0.148 rmse_m 0.0147
+== stab-probe-20261111-lr3e5-std05  steps=1000
+     1- 200 loss med  -0.22 max   6.77 spikes(>med+3)  22 state med  -0.83 pred med  0.07 grad med    46.0 max   436.8
+   201- 400 loss med  -0.75 max   7.95 spikes(>med+3)  26 state med  -1.22 pred med  0.07 grad med    57.1 max   335.4
+   401- 600 loss med  -1.01 max   7.12 spikes(>med+3)  28 state med  -1.40 pred med  0.07 grad med    66.7 max   504.0
+   601- 800 loss med  -1.16 max   7.27 spikes(>med+3)  29 state med  -1.52 pred med  0.06 grad med    60.3 max   560.3
+   801-1000 loss med  -1.45 max   6.59 spikes(>med+3)  18 state med  -1.70 pred med  0.06 grad med    59.6 max   503.8
+  val 000200: loss 0.264 state -0.884 pred 0.539 round1 -0.356 brier 0.154 rmse_m 0.0142
+  val 000400: loss 0.136 state -0.956 pred 0.523 round1 -0.438 brier 0.153 rmse_m 0.0162
+  val 000600: loss -0.071 state -1.072 pred 0.495 round1 -0.585 brier 0.149 rmse_m 0.0165
+  val 000800: loss -0.311 state -1.264 pred 0.520 round1 -0.745 brier 0.152 rmse_m 0.0146
+  val 001000: loss -0.485 state -1.383 pred 0.532 round1 -0.847 brier 0.154 rmse_m 0.0143
