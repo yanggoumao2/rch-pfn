@@ -227,6 +227,24 @@ def prediction_nll(
     return loss.mean(), counts.sum()
 
 
+def success_marginal_loss(pred: dict | None, targets: TrainingTargets, like: Tensor) -> Tensor:
+    """Log score of the marginal p(success) = sum_k w_k sigmoid(l_k), the number we report.
+
+    The joint mixture score lets component weights stay near the prior while components
+    specialise; this term scores the marginal directly. Computed in log space.
+    """
+    if pred is None:
+        return like.sum() * 0
+    log_w = pred["mixture_logits"].log_softmax(-1)
+    logits = pred["success_logits"]
+    log_p = torch.logsumexp(log_w + F.logsigmoid(logits), -1)
+    log_q = torch.logsumexp(log_w + F.logsigmoid(-logits), -1)
+    y = targets.future_success.to(log_p.dtype)
+    valid = targets.future_success_valid.to(log_p.dtype)
+    nll = -(y * log_p + (1 - y) * log_q) * valid
+    return nll.sum() / valid.sum().clamp_min(1)
+
+
 def vision_loss(
     output: ModelOutput,
     evidence: EvidenceBatch,
@@ -358,6 +376,10 @@ class ResearchLoss(nn.Module):
         first_prediction, _ = prediction_nll(
             output.first_prediction, output.first, targets, appearance_target
         )
+        success_marginal = success_marginal_loss(output.prediction, targets, output.final.logits)
+        first_success_marginal = success_marginal_loss(
+            output.first_prediction, targets, output.first.logits
+        )
         vision = vision_loss(output, evidence, targets, matches, cfg)
         geometry, geometry_count = geometry_loss(output.final, evidence, targets, matches, cfg)
         first_loss = first_state + first_change + first_attributes + first_prediction
@@ -367,6 +389,8 @@ class ResearchLoss(nn.Module):
             + weights.vision_weight * vision
             + weights.geometry_weight * geometry
             + weights.round1_weight * first_loss
+            + weights.success_marginal_weight
+            * (success_marginal + weights.round1_weight * first_success_marginal)
         )
         terms = {
             "loss": total,
@@ -376,6 +400,8 @@ class ResearchLoss(nn.Module):
             "vision": vision,
             "geometry": geometry,
             "round1": first_loss,
+            "success_marginal": success_marginal,
+            "round1_success_marginal": first_success_marginal,
             "state_dimensions": state_count,
             "change_labels": change_count,
             "prediction_dimensions": prediction_count,

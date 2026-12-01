@@ -295,6 +295,7 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
             "prediction_weight",
             "geometry_weight",
             "round1_weight",
+            "success_marginal_weight",
             "ema_decay",
         ):
             if getattr(previous.train, name) != getattr(cfg.train, name):
