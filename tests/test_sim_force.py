@@ -8,12 +8,11 @@ from dataclasses import replace
 import numpy as np
 import pytest
 import torch
+from test_labutopia import _config, _episode_files
 
 from rch_pfn.data import EpisodeDataset, collate_episodes, import_labutopia_episode
 from rch_pfn.data.format import read_npz, split_recorder_arrays
 from rch_pfn.model import RCHPFN
-
-from test_labutopia import _config, _episode_files
 
 
 def _import(tmp_path, policy="sim_force", phase="", fraction=0.0):
