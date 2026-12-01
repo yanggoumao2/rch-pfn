@@ -141,6 +141,9 @@ class TrainConfig:
     prediction_weight: float = 1.0
     geometry_weight: float = 0.1
     round1_weight: float = 0.25
+    # Direct log score of the mixture's marginal success probability (2026-11-12).
+    # 0 keeps the earlier objective; round 1 gets it scaled by round1_weight.
+    success_marginal_weight: float = 0.0
 
 
 @dataclass
@@ -190,6 +193,7 @@ class Config:
                 t.prediction_weight,
                 t.geometry_weight,
                 t.round1_weight,
+                t.success_marginal_weight,
                 t.weight_decay,
             )
             < 0
