@@ -7,13 +7,12 @@ from dataclasses import replace
 import numpy as np
 import pytest
 import torch
+from test_labutopia import _config, _episode_files
 
 from rch_pfn.config import ModelConfig
 from rch_pfn.data import EpisodeDataset, collate_episodes, import_labutopia_episode
 from rch_pfn.model import RCHPFN
 from rch_pfn.normalization import RECORDER_FIELDS, compute_input_statistics
-
-from test_labutopia import _config, _episode_files
 
 
 def _dataset(tmp_path):
