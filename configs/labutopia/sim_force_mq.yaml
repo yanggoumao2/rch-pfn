@@ -1,0 +1,5 @@
+# E2/E3: one record per run at 0, 25, 50, 75 and 100 % of the insert phase, so one model is
+# trained and scored at every stage of the interaction (how beliefs sharpen with history).
+base: sim_force.yaml
+model:
+  recorder_query_fractions: [0.0, 0.25, 0.5, 0.75, 1.0]
