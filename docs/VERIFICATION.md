@@ -14,6 +14,11 @@ Workstation CPU, project environment, refactor test tree; no GPU used.
 | Frame selection | Vectorized greedy fill equals the original algorithm on 25 random cases |
 | v2.1 physics-layer import | 360 of 360 runs with the 8 resamples, 0 excluded, in 2.7 min (4 processes); train 240 / val 60 / test_system 30 / test_composition 30; 1.5 GB at `data/v2.1-p-sim_force-insert50-20261204` |
 | End-to-end smoke (CPU, not a result) | Both splits load and validate in 26 s; camera-free sim_force model 10.98 M parameters; one batch-2 step of 256 frames 27 s; evaluation runs |
+| Protocol v2.2 manifest | The block generator reproduces the frozen v2.1 manifest byte for byte (both JSON files and 360 cases); the v2.2 manifest keeps those 360 cases and adds 1440 (`data/system-groups-v2.2-20261204`) |
+| Resample rule as code | `p_layer.py resample` on the v2.1 layer writes the same 8 cases and seeds as the manual resample of 2026-12-04 |
+| Success label | On the 360 imported v2.1 runs `task_outcome` has 4 failures, the outcome flag (protocol section 9, slip < 3 mm) 100; LabUtopia configs use the latter |
+| GPU memory | 32 slots x 256 frames at batch 8 exceed 48 GB; camera-free configs use 4 slots, 1.2-1.4 s/step on one RTX 8000 |
+| Pytest after these changes | 75 passed, 2 skipped (official DINOv2 tests; weights path not set in that run) |
 
 Behavior changes relative to 2026-11 checkpoints and datasets (which no longer load;
 re-import from the raw runs): `deployable` now receives the forward-kinematics base and
