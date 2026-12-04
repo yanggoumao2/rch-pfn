@@ -145,6 +145,9 @@ class TrainConfig:
     # Probability of removing a training sample's camera group, so one model serves camera and
     # camera-free inputs. Evaluation never drops cameras unless asked (evaluate --without-cameras).
     camera_dropout: float = 0.0
+    # Evidence ablation: keep only the last N frames of every sample in training and
+    # evaluation (0 keeps the whole history). Recorder trace samples before them are masked.
+    history_frames: int = 0
     ema_decay: float = 0.99
     eval_every: int = 200
     save_every: int = 200
@@ -193,6 +196,8 @@ class Config:
             raise ValueError("training counts must be positive")
         if not 0 <= t.ema_decay < 1 or t.learning_rate <= 0 or t.grad_clip <= 0:
             raise ValueError("invalid optimizer configuration")
+        if t.history_frames < 0:
+            raise ValueError("train.history_frames must be >= 0 (0 keeps the whole history)")
         if not 0 <= t.camera_dropout < 1:
             raise ValueError("train.camera_dropout must be in [0, 1)")
         if t.camera_dropout and not self.model.vision:

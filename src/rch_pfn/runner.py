@@ -155,6 +155,25 @@ def without_cameras(sample):
     return replace(evidence, cameras=None), replace(target, cameras=None)
 
 
+def recent_history(sample, frames: int):
+    """Keep the last ``frames`` valid evidence frames of a batch-one sample (0 keeps all)."""
+    if frames <= 0:
+        return sample
+    evidence, target = sample
+    evidence = evidence.select_time(evidence.frame_valid[0].nonzero().flatten()[-frames:])
+    recorder = evidence.recorder
+    if recorder is not None and recorder.trace_valid is not None:
+        kept = recorder.trace_valid & (recorder.trace_times >= evidence.timestamps[:, :1])
+        evidence = replace(evidence, recorder=replace(recorder, trace_valid=kept))
+    return evidence, target
+
+
+def evaluation_sample(dataset, index: int, cfg, cameras: bool = True):
+    """The sample a model trained with ``cfg`` is scored on."""
+    sample = dataset[index] if cameras else without_cameras(dataset[index])
+    return recent_history(sample, cfg.train.history_frames)
+
+
 def binary_auroc(scores: list[float], labels: list[bool]) -> float | None:
     """Probability that a random positive outranks a random negative (ties count half)."""
     positives = [s for s, y in zip(scores, labels) if y]
@@ -182,7 +201,7 @@ def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = Non
     # A fixed scene-balanced estimator avoids dependence on padding, MC batch grouping
     # and differing label counts. Training batch size does not change evaluation.
     for offset in range(stop):
-        batch = [dataset[offset] if cameras else without_cameras(dataset[offset])]
+        batch = [evaluation_sample(dataset, offset, cfg, cameras)]
         evidence, target = collate_episodes(batch)
         evidence, target = evidence.to(device), target.to(device)
         output = model(evidence, target.future_actions)
@@ -347,7 +366,10 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
         generator = torch.Generator().manual_seed(cfg.train.seed + step)
         indices = torch.randint(len(training), (cfg.train.batch_size,), generator=generator).tolist()
         drop = (torch.rand(cfg.train.batch_size, generator=generator) < cfg.train.camera_dropout).tolist()
-        samples = [without_cameras(training[i]) if dropped else training[i] for i, dropped in zip(indices, drop)]
+        samples = [
+            recent_history(without_cameras(training[i]) if dropped else training[i], cfg.train.history_frames)
+            for i, dropped in zip(indices, drop)
+        ]
         evidence, target = collate_episodes(samples)
         evidence, target = evidence.to(device), target.to(device)
         optimizer.zero_grad(set_to_none=True)

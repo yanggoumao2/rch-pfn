@@ -1,6 +1,6 @@
 # Same task with camera (R layer) episodes: frozen DINOv2 ViT-S/14; half of the training samples
 # lose their cameras, so one model serves both rendered and camera-free inputs.
-base: sim_force_insert50.yaml
+base: sim_force.yaml
 model:
   vision: true
   slots: 32

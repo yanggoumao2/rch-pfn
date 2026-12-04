@@ -76,8 +76,9 @@ archives and the field manifest are provenance only.
 
 LabUtopia evidence is bounded by `model.max_frames` (first, last and every phase
 boundary are kept) and `model.recorder_trace_frames` (causal trace samples only). All
-coordinates use the robot base at the first evidence frame. Targets (final tube pose,
-success) never enter `EvidenceBatch`. A live robot integration still needs causal camera
+coordinates use the robot base at the first evidence frame. Targets (query-time tube, hole
+and hand poses, tube-hole and tube-hand relations, the 0.5 s response, success) never enter
+`EvidenceBatch`; the task vector carries only the nominal hole the controller aims at. A live robot integration still needs causal camera
 data, action and response timing, identity supervision and physical completion checks.
 
 ## Density and units

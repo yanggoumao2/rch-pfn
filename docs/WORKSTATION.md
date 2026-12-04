@@ -113,7 +113,7 @@ H5=data/official-recorder-close-candidate05-45/dataset/episode_0000.h5
 rch-pfn import-labutopia \
   --motion /home/yxy/data/projects/labutopia-20261021/artifacts/nominal-contact-fix-20261023/nominal-candidate05-01/episode/motion.json \
   --calibrated-rgb "$H5" \
-  --config configs/labutopia/sim_force_insert50_cameras.yaml \
+  --config configs/labutopia/sim_force_cameras.yaml \
   --output data/verify-official-recorder
 rch-pfn validate-data --data data/verify-official-recorder
 ```

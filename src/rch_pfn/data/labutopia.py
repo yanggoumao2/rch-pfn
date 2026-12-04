@@ -3,10 +3,19 @@
 Model inputs, by role (all in the initial robot-base frame):
   proprioception  robots = joint positions (9) + velocities (9); actions = applied joint
                   targets (9); anchors = base and hand poses (forward kinematics of the joints).
+  task            the nominal hole mouth and station axes the controller aims at (the true,
+                  perturbed hole is hidden).
   recorder        only the channels the input policy exposes (config.RECORDER_POLICY_CHANNELS):
                   finger-tube contacts and controller phase (sim_force), tube pose and the
                   480 Hz hand/tube trace (recorder_oracle). Deployable datasets carry none.
   cameras         only when an official calibrated RGB recording is supplied.
+Targets (privileged, never inputs), at the query time unless stated:
+  entities        tube, hole (the true, perturbed liner mouth frame; the controller only knows
+                  the nominal one) and hand poses;
+  relations       tube-hole pressing wall contact and its onset; tube-hand grip contact and the
+                  onset of in-hand slip (the relation change that fails a run);
+  future          the robot's response 0.5 s after the query to the planned command then, and
+                  task success at the end of the episode.
 Not inputs: ``joint_targets`` (identical to ``applied_targets``, max |diff| 1.2e-7 on the v2.1
 P layer, 2026-12-04) and the other robot link poses (forward kinematics of the joints). The raw
 JSON is archived in every record, so nothing from the source is lost.
@@ -60,6 +69,11 @@ BODY_SUFFIXES = [f"/panda_link{index}" for index in range(9)] + [
 ]
 BASE, HAND, TUBE = 0, 9, 12
 CONTACT_SIDES = ("left", "right")
+ENTITIES = ("tube", "hole", "hand")  # target objects; without masks slot i is matched to entity i
+TUBE_HOLE, TUBE_HAND = (0, 1), (0, 2)
+SLIP_ONSET_M = 0.001  # tube displacement in the hand frame that marks the tube-hand relation change
+RESPONSE_HORIZON_S = 0.5
+CONTACT_UNKNOWN, CONTACT_NO, CONTACT_YES = 0, 1, 2
 # Raw JSON leaves and their role for each policy; everything else is archive only.
 PROPRIOCEPTION_PATHS = {
     "/frames/*/joint_positions",
@@ -260,6 +274,154 @@ def _recorder(motion: dict, rows: list[dict], frame: _BaseFrame, config: Config,
     return recorder
 
 
+def _unit(vector) -> np.ndarray:
+    vector = np.asarray(vector, dtype=np.float64)
+    return vector / np.linalg.norm(vector)
+
+
+def _hole_frames(motion: dict) -> dict[str, np.ndarray] | None:
+    """Nominal and actual hole mouth, station axes (columns u, v, down) and the tilt rotation (world)."""
+    nominal, actual, perturbation = (motion.get(key) for key in ("nominal_geometry", "actual_geometry", "perturbation"))
+    if not all(isinstance(value, dict) for value in (nominal, actual, perturbation)):
+        return None
+    down = _unit(nominal["down_world"])
+    u = _unit(perturbation["u_world"])
+    return {
+        "nominal_mouth": np.asarray(nominal["mouth_world_m"], dtype=np.float64),
+        "axes": np.stack([u, np.cross(down, u), down], 1),
+        "actual_mouth": np.asarray(actual["mouth_world_m"], dtype=np.float64),
+        "tilt": np.asarray(perturbation["rotation_world_matrix"], dtype=np.float64),
+    }
+
+
+def _task_vector(motion: dict, frame: _BaseFrame, size: int) -> np.ndarray:
+    """The task the controller is given: nominal hole mouth and station u/down axes (base frame)."""
+    task = np.zeros(size, np.float32)
+    hole = _hole_frames(motion)
+    if hole is not None:
+        values = np.concatenate([frame.points(hole["nominal_mouth"]), (frame.inverse @ hole["axes"][:, [0, 2]]).T.ravel()])
+        task[: len(values)] = values
+    return task
+
+
+def _hand_slip(samples: list[dict]) -> tuple[np.ndarray, np.ndarray]:
+    """Tube displacement in the hand frame relative to the end of the hold phase (480 Hz)."""
+    phases = [str(row.get("phase", "")) for row in samples]
+    if "descend_from_above" not in phases:
+        return np.zeros(0), np.zeros(0)
+    start = phases.index("descend_from_above")
+    hand = np.asarray([row["hand_position_world_m"] for row in samples], dtype=np.float64)
+    tube = np.asarray([row["tube_position_world_m"] for row in samples], dtype=np.float64)
+    rotation = _rotation(np.asarray([row["hand_orientation_wxyz"] for row in samples]))
+    relative = np.einsum("tji,tj->ti", rotation, tube - hand)
+    slip = np.linalg.norm(relative - relative[start], axis=1)
+    held = np.asarray([name in ("descend_from_above", "insert", "seat") for name in phases])
+    times = np.asarray([row["time_s"] for row in samples], dtype=np.float64)
+    return times[held], slip[held]
+
+
+def _wall_contact(samples: list[dict], gap: float) -> tuple[np.ndarray, np.ndarray]:
+    """Whether the entered tube presses the liner wall: side gap at or below the rest offset."""
+    times, pressing = [], []
+    for row in samples:
+        geometry = row.get("strict_geometry_sample")
+        if not isinstance(geometry, dict):
+            continue
+        side = geometry.get("max_side_excess_m")
+        times.append(row["time_s"])
+        pressing.append(bool(geometry.get("entered")) and side is not None and side >= -gap)
+    return np.asarray(times, dtype=np.float64), np.asarray(pressing, dtype=bool)
+
+
+def _change_label(event: float | None, start: float, query: float, bins: int) -> int:
+    """0 no change in the evidence window, 1 before it, 2 + bin within it (as the generator)."""
+    if event is None or event > query:
+        return 0
+    if event <= start:
+        return 1
+    return 2 + min(bins - 1, int((event - start) / max(query - start, 1e-9) * bins))
+
+
+def _diagnosis(motion: dict, outcome: dict, frames: list[dict], rows: list[dict], frame: _BaseFrame,
+               start: float, query: float, config: Config) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    """Entity, relation and response targets plus the reference values evaluations need."""
+    m = config.model
+    n = len(ENTITIES)
+    last = rows[-1]
+    poses = np.zeros((n, 6), np.float32)
+    pose_valid = np.zeros((n, 6), bool)
+    for index, body in ((0, TUBE), (2, HAND)):
+        poses[index, :3] = frame.points(last["positions"][body])
+        poses[index, 3:] = Rotation.from_matrix(frame.rotations(np.asarray(last["orientations_wxyz"][body]))).as_rotvec()
+        pose_valid[index] = True
+    hole = _hole_frames(motion)
+    reference: dict[str, Any] = {"entities": list(ENTITIES), "window_start_s": start, "query_time_s": query}
+    if hole is not None:
+        # The hole entity's orientation is its tilt from nominal, so the chart stays near zero.
+        poses[1, :3] = frame.points(hole["actual_mouth"])
+        poses[1, 3:] = Rotation.from_matrix(frame.inverse @ hole["tilt"] @ frame.inverse.T).as_rotvec()
+        pose_valid[1] = True
+        nominal_axes = frame.inverse @ hole["axes"]
+        reference.update({
+            "nominal_mouth_base_m": frame.points(hole["nominal_mouth"]).tolist(),
+            "actual_mouth_base_m": frame.points(hole["actual_mouth"]).tolist(),
+            "station_axes_base": {"u": nominal_axes[:, 0].tolist(), "v": nominal_axes[:, 1].tolist(), "down": nominal_axes[:, 2].tolist()},
+        })
+    case = motion.get("case") if isinstance(motion.get("case"), dict) else {}
+    reference.update({key: case.get(key) for key in ("translation_uv_m", "rotation_uv_deg", "friction_static", "friction_dynamic", "initial_pose_seed")})
+
+    contact = np.zeros((n, n), np.int64)
+    contact_valid = np.zeros((n, n), bool)
+    change = np.zeros((n, n), np.int64)
+    change_valid = np.zeros((n, n), bool)
+    samples = motion.get("actual_pose_samples_480hz")
+    if isinstance(samples, list) and samples:
+        times, slip = _hand_slip(samples)
+        if np.any(times <= query):
+            onset = next((float(t) for t, value in zip(times, slip) if value > SLIP_ONSET_M), None)
+            change[TUBE_HAND] = change[TUBE_HAND[::-1]] = _change_label(onset, start, query, m.time_bins)
+            change_valid[TUBE_HAND] = change_valid[TUBE_HAND[::-1]] = True
+            reference.update({"slip_onset_s": onset, "slip_at_query_m": float(slip[times <= query][-1]),
+                              "max_held_slip_m": float(slip.max())})
+        gap = float(outcome.get("liner_rest_offset_m", motion.get("liner_rest_offset_m", 0.00015)))
+        wall_times, pressing = _wall_contact(samples, gap)
+        causal = np.flatnonzero(wall_times <= query + 1e-9)
+        if causal.size:
+            touch = next((float(t) for t, value in zip(wall_times, pressing) if value), None)
+            contact[TUBE_HOLE] = contact[TUBE_HOLE[::-1]] = CONTACT_YES if pressing[causal[-1]] else CONTACT_NO
+            contact_valid[TUBE_HOLE] = contact_valid[TUBE_HOLE[::-1]] = True
+            change[TUBE_HOLE] = change[TUBE_HOLE[::-1]] = _change_label(touch, start, query, m.time_bins)
+            change_valid[TUBE_HOLE] = change_valid[TUBE_HOLE[::-1]] = True
+            reference.update({"wall_contact_onset_s": touch, "wall_contact_gap_m": gap})
+    grip = last.get("grasp_contacts")
+    if isinstance(grip, dict):
+        held = all(float((grip.get(side) or {}).get("normal_force_sum_n", 0.0)) > 0 for side in CONTACT_SIDES)
+        contact[TUBE_HAND] = contact[TUBE_HAND[::-1]] = CONTACT_YES if held else CONTACT_NO
+        contact_valid[TUBE_HAND] = contact_valid[TUBE_HAND[::-1]] = True
+
+    future = next((row for row in frames if row["time"] >= query + RESPONSE_HORIZON_S - 1e-9), None)
+    response_valid = future is not None
+    future_actions = np.asarray(future["applied_targets"] if response_valid else np.zeros(m.action_dim), np.float32)
+    future_response = np.asarray(
+        np.concatenate([future["joint_positions"], future["joint_velocities"]]) if response_valid else np.zeros(m.robot_dim),
+        np.float32,
+    )
+    reference["response_horizon_s"] = RESPONSE_HORIZON_S
+    targets = {
+        "poses": poses,
+        "pose_valid": pose_valid,
+        "entity_valid": pose_valid.any(1),
+        "change_times": change,
+        "change_valid": change_valid,
+        "future_actions": future_actions,
+        "future_response": future_response,
+        "future_response_valid": np.full(m.robot_dim, response_valid),
+        "contact_states": contact,
+        "contact_valid": contact_valid,
+    }
+    return targets, reference
+
+
 def _phase_id(value: str) -> int:
     if value not in _PHASE_IDS:
         raise ValueError(f"unsupported LabUtopia phase {value!r}; add it to the fixed phase registry")
@@ -341,7 +503,7 @@ def labutopia_episode(
         "query_time": np.asarray(times[-1], np.float32),
         "actions": joints["applied_targets"].astype(np.float32),
         "robots": np.concatenate([joints["joint_positions"], joints["joint_velocities"]], -1).astype(np.float32),
-        "task": np.zeros(m.task_dim, np.float32),
+        "task": _task_vector(motion, frame, m.task_dim),
         "observed_results": np.zeros((count, m.outcome_dim), np.float32),
         "result_valid": np.zeros((count, m.outcome_dim), bool),
         "segment_ids": np.minimum(np.arange(count) * m.max_segments // count, m.max_segments - 1).astype(np.int64),
@@ -351,26 +513,14 @@ def labutopia_episode(
         "reference_version": np.asarray(0, np.int64),
     }
 
-    # The pose target is the end of the episode even when evidence stops at a query cutoff.
-    last = frames[-1]
-    final_rotvec = Rotation.from_matrix(frame.rotations(np.asarray(last["orientations_wxyz"][TUBE]))).as_rotvec()
-    final_position = frame.points(last["positions"][TUBE])
+    # State targets describe the query time; the success label describes the episode end.
     success = task_outcome_success(outcome) if m.recorder_success_label == "task_outcome" else outcome.get(
         "experiment_success", outcome.get("task_success", outcome.get("success"))
     )
     success_valid = isinstance(success, bool)
-    targets = {
-        "poses": np.concatenate([final_position, final_rotvec]).astype(np.float32)[None],
-        "pose_valid": np.ones((1, 6), bool),
-        "entity_valid": np.ones(1, bool),
-        "change_times": np.zeros((1, 1), np.int64),
-        "change_valid": np.zeros((1, 1), bool),
-        "future_actions": np.zeros(m.action_dim, np.float32),
-        "future_response": np.zeros(m.robot_dim, np.float32),
-        "future_response_valid": np.zeros(m.robot_dim, bool),
-        "future_success": np.asarray(float(success) if success_valid else 0.0, np.float32),
-        "future_success_valid": np.asarray(success_valid),
-    }
+    targets, diagnosis = _diagnosis(motion, outcome, frames, rows, frame, float(times[0]), float(times[-1]), config)
+    targets["future_success"] = np.asarray(float(success) if success_valid else 0.0, np.float32)
+    targets["future_success_valid"] = np.asarray(success_valid)
     recorder = _recorder(motion, rows, frame, config, float(times[-1]))
     rgb_manifest = None
     if rgb is not None:
@@ -396,6 +546,7 @@ def labutopia_episode(
         "all_source_fields": _source_field_manifest(motion, outcome, m.recorder_policy, outcome_bytes is not None),
     }
     archives = _source_archives(motion_path, motion_bytes, outcome_path if outcome_bytes else None, outcome_bytes, field_manifest)
+    archives["diagnosis_reference_json"] = np.asarray(json.dumps(diagnosis, sort_keys=True))
     if rgb_manifest is not None:
         archives["rgb_record_manifest_json"] = np.asarray(json.dumps(rgb_manifest, sort_keys=True, ensure_ascii=False))
     episode = EpisodeArrays(sensor=sensor, targets=targets, cameras=cameras, recorder=recorder, archives=archives)

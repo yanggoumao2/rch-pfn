@@ -50,7 +50,7 @@ Each episode is an NPZ archive with fixed ZIP metadata, loaded with
 - `sensor__*` core evidence, `camera__*` camera evidence, `recorder__*` recorder channels;
 - `target__*` core targets, `camera_target__*` image-space label groups;
 - `archive__*` raw source bytes and provenance JSON (never model input);
-- `meta__*` format version (3), system ID, episode ID, split and backend.
+- `meta__*` format version (4), system ID, episode ID, split and backend.
 
 Arrays omit the batch axis. Images are uint8 `[T,C,3,H,W]` (or float in [0,1]); masks are
 boolean; identifiers and categorical labels are integers. Times are seconds, poses are
@@ -76,12 +76,22 @@ RGB HDF5. Each quantity enters the model once:
 | commands | `applied_targets` (9) | `actions` |
 | forward kinematics | `panda_link0` and `panda_hand` poses | `anchor_poses` |
 | policy channels | contacts and phase; tube pose and 480 Hz trace | `recorder__*` |
+| task | nominal hole mouth and station axes (what the controller aims at) | `task` |
 | cameras | calibrated RGB HDF5 (third person + wrist) | `camera__*` |
-| targets | final tube pose; success label | `target__*` |
 
 Not inputs: `joint_targets` equals `applied_targets` (max difference 1.2e-7 on the v2.1
 physics layer) and the remaining robot link poses are forward kinematics of the joints.
-All poses are in the robot base frame at the first evidence frame. The importer needs
+Targets (privileged; at the query time unless stated):
+
+| Target | Content |
+|---|---|
+| entities | tube, hole and hand poses; the hole is the true perturbed mouth (offset 0-1.5 mm, tilt < 1 deg) that the controller does not know; its orientation is the tilt from nominal |
+| `contact_states` | tube-hole: the tube presses the liner wall (side gap <= liner rest offset); tube-hand: both fingers grip |
+| `change_times` | onset of wall pressing and of in-hand slip (> 1 mm in the hand frame) in the evidence window |
+| future | joint positions and velocities 0.5 s after the query, given the planned command then; task success at the episode end (`recorded`: inserted, aligned, settled, held slip < 3 mm) |
+
+`archive__diagnosis_reference_json` keeps the nominal hole, the station axes and the true
+perturbation for evaluation. All poses are in the robot base frame at the first evidence frame. The importer needs
 `action_dim=9`, `robot_dim=18`, `recorder_body_count=1` (the tube) and two contact pairs.
 
 | Policy | Recorder channels | Use |

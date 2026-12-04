@@ -35,7 +35,9 @@ from ..schema import (
     tensor_fields,
 )
 
-FORMAT_VERSION = 3
+# 4 (2026-12-04): LabUtopia targets describe the query time: tube, hole and hand poses,
+# tube-hole and tube-hand relations, the 0.5 s robot response; 3 had the final tube pose only.
+FORMAT_VERSION = 4
 NAMESPACES = {
     "sensor": EvidenceBatch,
     "camera": CameraEvidence,
@@ -49,6 +51,7 @@ ARCHIVE_FIELDS = (
     "field_manifest_json",
     "source_manifest_json",
     "rgb_record_manifest_json",
+    "diagnosis_reference_json",  # evaluation references (nominal hole, true perturbation); never input
 )
 _SOURCE_FILE = re.compile(r"source_file_[0-9a-f]{64}")
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
