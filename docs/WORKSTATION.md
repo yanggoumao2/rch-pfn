@@ -32,6 +32,28 @@ raw scene provenance and physical completion checks, then import into a separate
 dataset directory. Do not retrofit the old scripted 10° outcome as learned-model data
 without verified images/timestamps and privileged-target separation.
 
+## Physics (P) layer runs
+
+A P layer is a directory under the LabUtopia project's `artifacts/` with `source/` (the
+pinned insertion runner), `cases/<case>.json` copied from a frozen system-group manifest,
+`runlist.txt` (`<case> <prepared stage>` per line, run in that order) and `parallel.txt`.
+`scripts/p_layer_run.sh LAYER` runs it to completion: each run lands in
+`runs/<case>/episode`; a run that ends without `outcome.json` (crash or the 3600 s
+timeout) is retried twice; with `MANIFEST=<manifest dir>` the physics-sanity failures then
+get one resample each (protocol v2 section 9) and run the same way. Kit startup is
+serialised through a shared lock. Copy both scripts into `LAYER/bin/` and start that copy,
+so later repository edits cannot change a running driver:
+
+```bash
+MANIFEST=/home/yxy/data/projects/rch-pfn/data/system-groups-v2.2-20261204 \
+  setsid nohup bash LAYER/bin/p_layer_run.sh LAYER >> LAYER/driver.out 2>&1 < /dev/null &
+.venv/bin/python LAYER/bin/p_layer.py status LAYER    # progress, gate failures, ETA
+touch LAYER/PAUSED                                     # running cases finish; nothing new starts
+```
+
+Physics is CPU-bound (PhysX on the CPU): on the 72-thread workstation two parallel runs
+finished about 9 runs/h and four about 10.5 runs/h (v2.1 layer, 2026-12).
+
 ## Official LabUtopia dual-camera capture
 
 The formal pose-replay entry point is

@@ -1,5 +1,7 @@
 # LabUtopia insertion records (protocol v2.1). Camera-free by default: the physics (P) layer
 # has no renders. Proprioception is the only input until a policy below adds recorder channels.
+# Training follows the 2026-11-12 insert50 probes: lr 3e-5 and min_std 0.05 kept the success
+# probability from collapsing; the direct success-marginal term improved its Brier score.
 model:
   vision: false
   action_dim: 9
@@ -8,3 +10,8 @@ model:
   recorder_trace_frames: 256
   input_normalization: true
   recorder_success_label: task_outcome
+  min_std: 0.05
+train:
+  batch_size: 8
+  learning_rate: 0.00003
+  success_marginal_weight: 1.0

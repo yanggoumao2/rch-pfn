@@ -1,0 +1,5 @@
+# Upper bound for sim_force_insert50: the same query, plus the tube pose and 480 Hz trace.
+base: oracle.yaml
+model:
+  recorder_query_phase: insert
+  recorder_query_fraction: 0.5
