@@ -7,7 +7,8 @@ For every episode and both passes (q0 = first, q1 = final belief) it reads:
                 evidence window);
   success       P(task success at the end of the episode).
 Pairs from the system-group manifest are scored too: in a direction pair (same start, hole
-offset +u vs -u) the +u episode should be believed further along +u.
+offset +u vs -u) the +u episode should be believed further along +u. Datasets with several
+query fractions are also summarized per fraction (how beliefs sharpen with more history).
 
   python scripts/mainline_eval.py --checkpoint RUN/best.pt --data DATA --split test_system \
       --groups data/system-groups-v2.1-20261108 --output reports/mainline/E1/<name>
@@ -25,7 +26,7 @@ import torch
 
 from rch_pfn.config import config_from_dict
 from rch_pfn.data import EpisodeDataset, collate_episodes
-from rch_pfn.data.labutopia import CONTACT_YES, TUBE_HAND, TUBE_HOLE
+from rch_pfn.data.labutopia import CONTACT_YES, TUBE_HAND, TUBE_HOLE, split_query_episode_id
 from rch_pfn.losses import scales
 from rch_pfn.runner import binary_auroc, build_model, device_for, evaluation_sample, load_checkpoint
 
@@ -79,10 +80,13 @@ def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, devi
             edges = {"tube_hole": _edge(output.edge_index, TUBE_HOLE), "tube_hand": _edge(output.edge_index, TUBE_HAND)}
             record = dataset.records[index]
             reference = json.loads(str(dataset.arrays(index, archives=True).archives["diagnosis_reference_json"]))
-            spec = specs.get((record["system_id"], record["episode_id"]), {})
+            run_id, fraction = split_query_episode_id(record["episode_id"])
+            spec = specs.get((record["system_id"], run_id), {})
             row = {
                 "system_id": record["system_id"],
-                "episode_id": record["episode_id"],
+                "episode_id": run_id,
+                "query_fraction": fraction if fraction is not None else cfg.model.recorder_query_fractions[0],
+                "query_time_s": reference["query_time_s"],
                 "layer": spec.get("layer"),
                 "pair_ids": spec.get("pair_ids", []),
                 "true_offset_uv_mm": [x * 1000 for x in reference["translation_uv_m"]],
@@ -96,7 +100,11 @@ def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, devi
                 values["offset_uv_mm"] = _offset_mm(values.pop("hole_position_base_m"), reference)
                 row[name] = values
             rows.append(row)
-    return rows, summarize(rows)
+    summary = summarize(rows)
+    fractions = sorted({r["query_fraction"] for r in rows})
+    if len(fractions) > 1:
+        summary["by_query_fraction"] = {f"{f:.2f}": summarize([r for r in rows if r["query_fraction"] == f]) for f in fractions}
+    return rows, summary
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -117,7 +125,7 @@ def summarize(rows: list[dict]) -> dict:
     for r in rows:
         for pair in r["pair_ids"]:
             if pair.endswith("-pair-direction"):
-                pairs[pair].append(r)
+                pairs[(pair, r["query_fraction"])].append(r)
     complete = [sorted(members, key=lambda r: -r["true_offset_uv_mm"][0]) for members in pairs.values() if len(members) == 2]
     summary["direction_pairs"] = len(complete)
     for name in PASSES:

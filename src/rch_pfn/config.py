@@ -7,7 +7,7 @@ key, so an experiment file states only what differs from its parent.
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -81,11 +81,12 @@ class ModelConfig:
     # as model buffers. Without it, proprioception differs across episodes by ~0.1-1% of its
     # magnitude and the model ignored it (2026-11-09).
     input_normalization: bool = False
-    # LabUtopia query cutoff. "" keeps every frame, so the query is at the end of the episode.
-    # Otherwise evidence stops at the start of this phase plus recorder_query_fraction of its
-    # duration; the success and final-pose targets still describe the end of the episode.
+    # LabUtopia query cutoffs. "" keeps every frame, so the query is the end of the episode.
+    # Otherwise each run gives one record per fraction: evidence stops at the start of this
+    # phase plus that fraction of its duration (episode id suffix -qNNN when there are several);
+    # state targets describe that moment and the success label the end of the episode.
     recorder_query_phase: str = ""
-    recorder_query_fraction: float = 0.0
+    recorder_query_fractions: list[float] = field(default_factory=lambda: [0.0])
     # LabUtopia success label. "recorded" keeps the outcome file's flag, which also fails runs
     # whose tube slid > 3 mm in the hand; "task_outcome" counts only inserted, aligned, settled.
     recorder_success_label: str = "recorded"
@@ -117,10 +118,11 @@ class ModelConfig:
             raise ValueError("rounds must be 1 or 2")
         if self.recorder_policy not in RECORDER_POLICIES:
             raise ValueError(f"recorder_policy must be one of {sorted(RECORDER_POLICIES)}")
-        if not 0 <= self.recorder_query_fraction <= 1:
-            raise ValueError("recorder_query_fraction must be in [0, 1]")
-        if self.recorder_query_fraction and not self.recorder_query_phase:
-            raise ValueError("recorder_query_fraction needs recorder_query_phase")
+        fractions = self.recorder_query_fractions
+        if not fractions or list(fractions) != sorted(set(fractions)) or not all(0 <= f <= 1 for f in fractions):
+            raise ValueError("recorder_query_fractions must be distinct, increasing values in [0, 1]")
+        if not self.recorder_query_phase and list(fractions) != [0.0]:
+            raise ValueError("recorder_query_fractions need recorder_query_phase")
         if self.recorder_success_label not in ("recorded", "task_outcome"):
             raise ValueError("recorder_success_label must be 'recorded' or 'task_outcome'")
         if not 0 <= self.dropout < 1:
@@ -233,6 +235,10 @@ def config_from_dict(raw: dict[str, Any]) -> Config:
     unknown = set(raw) - set(SECTIONS)
     if unknown:
         raise ValueError(f"unknown config sections: {sorted(unknown)}")
+    model = dict(raw.get("model", {}))
+    if "recorder_query_fraction" in model:  # checkpoints and datasets written before 2026-12-05
+        model["recorder_query_fractions"] = [model.pop("recorder_query_fraction")]
+    raw = {**raw, "model": model}
     result = Config(**{name: cls(**raw.get(name, {})) for name, cls in SECTIONS.items()})
     result.validate()
     return result

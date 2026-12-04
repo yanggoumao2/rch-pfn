@@ -132,7 +132,7 @@ def test_import_rejects_unregistered_phase_and_wrong_dimensions(tmp_path):
 
 
 def test_query_cutoff_hides_later_frames_and_state_targets_describe_the_query(tmp_path):
-    config, dataset, episode, _ = _import(tmp_path, "sim_force", model={"recorder_query_phase": "insert", "recorder_query_fraction": 0.0})
+    config, dataset, episode, _ = _import(tmp_path, "sim_force", model={"recorder_query_phase": "insert", "recorder_query_fractions": [0.0]})
     # Fixture frames: post_reset 0.00, hold 0.01, insert 0.02, insert 0.03.
     assert episode.sensor["frame_valid"].shape == (3,)
     assert float(episode.sensor["query_time"]) == pytest.approx(0.02)
@@ -243,7 +243,7 @@ def test_diagnosis_targets_hole_relations_and_response(tmp_path):
     motion["frames"].append(dict(motion["frames"][-1], time=0.6))  # the 0.5 s response frame
     motion_path.write_text(json.dumps(motion), encoding="utf-8")
     config = labutopia_config("sim_force")
-    config = replace(config, model=replace(config.model, recorder_query_phase="insert", recorder_query_fraction=0.0))
+    config = replace(config, model=replace(config.model, recorder_query_phase="insert", recorder_query_fractions=[0.0]))
     output = tmp_path / "dataset"
     import_labutopia_episode(motion_path, output, config=config, system_id="s", episode_id="e")
     episode = EpisodeDataset(output, "train", config).arrays(0, archives=True)
@@ -278,3 +278,24 @@ def test_history_ablation_keeps_last_frames_and_masks_older_trace(tmp_path):
     kept = short.recorder.trace_valid[0]
     assert kept.any() and (short.recorder.trace_times[0][kept] >= short.timestamps[0, 0]).all()
     assert kept.sum() < evidence.recorder.trace_valid[0].sum()
+
+
+def test_several_query_fractions_give_one_record_each(tmp_path):
+    from rch_pfn.config import config_from_dict
+    from rch_pfn.data.labutopia import split_query_episode_id
+
+    motion_path, _, _ = write_episode_files(tmp_path)
+    config = labutopia_config("sim_force", recorder_query_phase="insert", recorder_query_fractions=[0.0, 1.0])
+    output = tmp_path / "dataset"
+    import_labutopia_episode(motion_path, output, config=config, system_id="s", episode_id="e01")
+    dataset = EpisodeDataset(output, "train", config)
+    ids = sorted(record["episode_id"] for record in dataset.records)
+    assert ids == ["e01-q000", "e01-q100"] and split_query_episode_id("e01-q100") == ("e01", 1.0)
+    query_times = sorted(float(dataset.arrays(i).sensor["query_time"]) for i in range(len(dataset)))
+    assert query_times[0] == pytest.approx(0.02) and query_times[1] > query_times[0]
+    # Configs saved with the single-fraction key still load.
+    legacy = config.to_dict()
+    legacy["model"].pop("recorder_query_fractions")
+    legacy["model"]["recorder_query_fraction"] = 0.5
+    assert config_from_dict(legacy).model.recorder_query_fractions == [0.5]
+

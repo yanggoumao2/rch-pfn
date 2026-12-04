@@ -435,10 +435,17 @@ def labutopia_episode(
     system_id: str,
     episode_id: str,
     calibrated_rgb_path: str | Path | None = None,
+    query_fraction: float | None = None,
 ) -> tuple[EpisodeArrays, dict[str, Any]]:
-    """Convert one run into an episode; returns it with a short import report."""
+    """Convert one run into the episode queried at ``query_fraction`` (one of the config's)."""
     check_config(config)
     m = config.model
+    if query_fraction is None:
+        if len(m.recorder_query_fractions) != 1:
+            raise ValueError("the config has several query fractions; pass query_fraction")
+        query_fraction = m.recorder_query_fractions[0]
+    if query_fraction not in m.recorder_query_fractions:
+        raise ValueError(f"query fraction {query_fraction} is not in model.recorder_query_fractions")
     motion_path = Path(motion_path).resolve()
     if motion_path.name not in {"motion.json", "partial-motion.json"}:
         raise ValueError("motion_path must point to motion.json or partial-motion.json")
@@ -454,9 +461,9 @@ def labutopia_episode(
     available = None if rgb is None else rgb["source_frame_indices"]
     query_cutoff = None
     if m.recorder_query_phase:
-        visible, cutoff_time = _query_cutoff_indices(frames, m.recorder_query_phase, m.recorder_query_fraction)
+        visible, cutoff_time = _query_cutoff_indices(frames, m.recorder_query_phase, query_fraction)
         available = visible if available is None else np.intersect1d(np.asarray(available, np.int64), visible)
-        query_cutoff = {"phase": m.recorder_query_phase, "fraction": m.recorder_query_fraction,
+        query_cutoff = {"phase": m.recorder_query_phase, "fraction": query_fraction,
                         "time_s": cutoff_time, "last_visible_frame": int(available[-1])}
     indices = _select_frames(frames, m.max_frames, available)
     rows = [frames[int(index)] for index in indices]
@@ -570,17 +577,29 @@ def import_labutopia_episode(
     split: str = "train",
     calibrated_rgb_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Append one run to a dataset (``rch-pfn import-labutopia``)."""
+    """Append one run (one record per query fraction) to a dataset (``rch-pfn import-labutopia``)."""
     run = Path(motion_path).resolve().parent
     system_id = system_id or run.name
     episode_id = episode_id or run.name
-    episode, report = labutopia_episode(
-        motion_path, config, system_id=system_id, episode_id=episode_id, calibrated_rgb_path=calibrated_rgb_path
-    )
-    manifest = append_episode(
-        output_root, episode, config=config, backend=BACKEND, system_id=system_id, episode_id=episode_id, split=split
-    )
+    for fraction in config.model.recorder_query_fractions:
+        name = query_episode_id(episode_id, fraction, config)
+        episode, report = labutopia_episode(
+            motion_path, config, system_id=system_id, episode_id=name, calibrated_rgb_path=calibrated_rgb_path,
+            query_fraction=fraction,
+        )
+        manifest = append_episode(output_root, episode, config=config, backend=BACKEND, system_id=system_id, episode_id=name, split=split)
     return {**report, "episode": f"{system_id}/{episode_id}", "manifest_episodes": len(manifest["episodes"])}
+
+
+def query_episode_id(episode_id: str, fraction: float, config: Config) -> str:
+    """The record id of a run queried at ``fraction``: suffixed -qNNN only when there are several."""
+    return episode_id if len(config.model.recorder_query_fractions) == 1 else f"{episode_id}-q{round(fraction * 100):03d}"
+
+
+def split_query_episode_id(record_id: str) -> tuple[str, float | None]:
+    """Inverse of ``query_episode_id``: (run episode id, fraction or None)."""
+    base, _, suffix = record_id.rpartition("-q")
+    return (base, int(suffix) / 100) if base and len(suffix) == 3 and suffix.isdigit() else (record_id, None)
 
 
 # Protocol v2 split names -> dataset split names (the training loop reads train and val).
@@ -610,9 +629,11 @@ def _resolve_run(case_id: str, runs_dirs: list[Path]) -> Path | None:
 
 
 def _import_run(task: tuple) -> dict[str, str]:
-    run, rgb, output_root, config, system_id, episode_id, split = task
-    episode, _ = labutopia_episode(run / "motion.json", config, system_id=system_id, episode_id=episode_id, calibrated_rgb_path=rgb)
-    return write_episode(output_root, episode, config=config, backend=BACKEND, system_id=system_id, episode_id=episode_id, split=split)
+    run, rgb, output_root, config, system_id, episode_id, split, fraction = task
+    name = query_episode_id(episode_id, fraction, config)
+    episode, _ = labutopia_episode(run / "motion.json", config, system_id=system_id, episode_id=name, calibrated_rgb_path=rgb,
+                                   query_fraction=fraction)
+    return write_episode(output_root, episode, config=config, backend=BACKEND, system_id=system_id, episode_id=name, split=split)
 
 
 def import_system_group_runs(
@@ -654,7 +675,8 @@ def import_system_group_runs(
             report["resampled"].append(run.parent.name)
         rgb = next((Path(d) / case_id / "episode_0000.h5" for d in rgb_dirs if (Path(d) / case_id / "episode_0000.h5").exists()), None)
         split = PROTOCOL_SPLITS[spec["split"]]
-        tasks.append((run, rgb, output_root, config, spec["system_group_id"], spec["episode_id"].rsplit("-", 1)[-1], split))
+        tasks += [(run, rgb, output_root, config, spec["system_group_id"], spec["episode_id"].rsplit("-", 1)[-1], split, fraction)
+                  for fraction in config.model.recorder_query_fractions]
         report["imported"].append({"case": run.parent.name, "split": split, "cameras": rgb is not None})
     if not tasks:
         raise ValueError("no run passed the import")

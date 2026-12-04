@@ -44,7 +44,7 @@ BACKENDS = ("procedural_rgb_kinematic", "recorder_npz", "labutopia_recorder")
 DATA_DEFINING_FIELDS = (
     "recorder_policy",
     "recorder_query_phase",
-    "recorder_query_fraction",
+    "recorder_query_fractions",
     "recorder_success_label",
 )
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
