@@ -1,0 +1,6 @@
+{
+  "base": "system_groups_v2_1.json",
+  "protocol": "v2.2",
+  "episodes_per_group": 50,
+  "extension": "Kunyu 2026-12-04: 50 episodes per group (1800). e01-e10 are the frozen v2.1 manifest unchanged; e11-e50 are four more blocks with the same layers, pairs and ranges, drawn from random streams keyed by group and block (block b has its own family shared latent)."
+}
