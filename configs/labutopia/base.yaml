@@ -2,8 +2,11 @@
 # has no renders. Proprioception is the only input until a policy below adds recorder channels.
 # Training follows the 2026-11-12 insert50 probes: lr 3e-5 and min_std 0.05 kept the success
 # probability from collapsing; the direct success-marginal term improved its Brier score.
+# Without cameras the slots are learned prior tokens; the scene has one tracked object (the
+# tube), so four slots suffice. 32 slots over 256 frames do not fit batch 8 in 48 GB.
 model:
   vision: false
+  slots: 4
   action_dim: 9
   robot_dim: 18
   max_frames: 256
