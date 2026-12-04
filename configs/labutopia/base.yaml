@@ -3,10 +3,12 @@
 # Success label: the outcome file's flag, i.e. protocol v2 section 9 (inserted, aligned, settled
 # and held slip < 3 mm). Of the 360 imported v2.1 P-layer runs "task_outcome" (slip ignored)
 # fails 4, the protocol label 100: slip is the failure the v2.1 layers were built to produce.
-# Training follows the 2026-11-12 insert50 probes: lr 3e-5 and min_std 0.05 kept the success
-# probability from collapsing; the direct success-marginal term improved its Brier score.
-# Without cameras the slots are learned prior tokens; the scene has one tracked object (the
-# tube), so four slots suffice. 32 slots over 256 frames do not fit batch 8 in 48 GB.
+# Training follows the 2026-11-12 insert50 probes: lr 3e-5; the direct success-marginal term
+# improved the success Brier score.
+# Query: evidence stops halfway through the insert phase; the state targets describe that moment
+# and the success label the episode end. Without cameras the slots are learned prior tokens; the
+# targets have three entities (tube, hole, hand), so four slots suffice (32 slots over 256
+# frames do not fit batch 8 in 48 GB).
 model:
   vision: false
   slots: 4
@@ -16,7 +18,13 @@ model:
   recorder_trace_frames: 256
   input_normalization: true
   recorder_success_label: recorded
-  min_std: 0.05
+  recorder_query_phase: insert
+  recorder_query_fraction: 0.5
+  # Hole offsets are 0-1.5 mm and tilts below 1 deg: a 1 cm / 0.1 rad chart with a 0.01 floor
+  # lets beliefs resolve 0.1 mm and 0.06 deg (the default 10 cm chart floors at 1 mm).
+  translation_scale: 0.01
+  rotation_scale: 0.1
+  min_std: 0.01
 train:
   batch_size: 8
   learning_rate: 0.00003

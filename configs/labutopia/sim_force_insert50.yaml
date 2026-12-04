@@ -1,5 +1,0 @@
-# Evidence stops halfway through the insert phase; targets still describe the episode end.
-base: sim_force.yaml
-model:
-  recorder_query_phase: insert
-  recorder_query_fraction: 0.5

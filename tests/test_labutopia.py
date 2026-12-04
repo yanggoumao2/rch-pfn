@@ -131,13 +131,14 @@ def test_import_rejects_unregistered_phase_and_wrong_dimensions(tmp_path):
         import_labutopia_episode(motion_path, tmp_path / "d", config=labutopia_config("sim_force"))
 
 
-def test_query_cutoff_hides_later_frames_but_targets_keep_the_episode_end(tmp_path):
+def test_query_cutoff_hides_later_frames_and_state_targets_describe_the_query(tmp_path):
     config, dataset, episode, _ = _import(tmp_path, "sim_force", model={"recorder_query_phase": "insert", "recorder_query_fraction": 0.0})
     # Fixture frames: post_reset 0.00, hold 0.01, insert 0.02, insert 0.03.
     assert episode.sensor["frame_valid"].shape == (3,)
     assert float(episode.sensor["query_time"]) == pytest.approx(0.02)
-    # Tube pose at the last raw frame (0.03), relative to the initial base.
-    np.testing.assert_allclose(episode.targets["poses"][0, :3], [0.03, 0.012, 0.0], atol=1e-6)
+    # Tube pose at the query frame (0.02), relative to the initial base; the fixture has no hole geometry.
+    np.testing.assert_allclose(episode.targets["poses"][0, :3], [0.02, 0.012, 0.0], atol=1e-6)
+    assert episode.targets["entity_valid"].tolist() == [True, False, True]
     with pytest.raises(ValueError, match="recorder_query_phase"):
         EpisodeDataset(dataset.root, "train", replace(config, model=replace(config.model, recorder_query_phase="")))
 
@@ -224,3 +225,56 @@ def test_frame_selection_matches_the_reference_greedy_fill():
         mandatory = {int(available[0]), int(available[-1])} | {int(c) for c in cuts}
         expected = available.tolist() if len(available) <= capacity else _reference_selection(available, mandatory, capacity)
         assert _select_frames(frames, capacity, available).tolist() == expected
+
+
+def test_diagnosis_targets_hole_relations_and_response(tmp_path):
+    """Hidden hole pose, wall contact and in-hand slip become query-time targets, never inputs."""
+    motion_path, _, _ = write_episode_files(tmp_path)
+    motion = json.loads(motion_path.read_text(encoding="utf-8"))
+    nominal = [1.5, 2.5, 3.0]
+    motion["nominal_geometry"] = {"mouth_world_m": nominal, "down_world": [0.0, 0.0, -1.0]}
+    motion["actual_geometry"] = {"mouth_world_m": [1.501, 2.5, 3.0], "down_world": [0.0, 0.0, -1.0]}
+    motion["perturbation"] = {"u_world": [1.0, 0.0, 0.0], "rotation_world_matrix": np.eye(3).tolist()}
+    motion["case"] = {"translation_uv_m": [0.001, 0.0], "rotation_uv_deg": [0.0, 0.0]}
+    for index, sample in enumerate(motion["actual_pose_samples_480hz"]):  # 0.000 ... 0.030 s
+        sample["phase"] = "hold" if index < 3 else "descend_from_above" if index < 6 else "insert"
+        sample["tube_position_world_m"] = [1.1 + index * 0.001 + (0.002 if index >= 9 else 0.0), 2.0, 3.0]
+        sample["strict_geometry_sample"] = {"entered": index >= 7, "max_side_excess_m": -0.001 if index < 8 else -0.0001}
+    motion["frames"].append(dict(motion["frames"][-1], time=0.6))  # the 0.5 s response frame
+    motion_path.write_text(json.dumps(motion), encoding="utf-8")
+    config = labutopia_config("sim_force")
+    config = replace(config, model=replace(config.model, recorder_query_phase="insert", recorder_query_fraction=0.0))
+    output = tmp_path / "dataset"
+    import_labutopia_episode(motion_path, output, config=config, system_id="s", episode_id="e")
+    episode = EpisodeDataset(output, "train", config).arrays(0, archives=True)
+    targets = episode.targets
+    # Query at 0.02 s; the base is at (1, 2, 3) with identity rotation.
+    np.testing.assert_allclose(targets["poses"][1], [0.501, 0.5, 0.0, 0.0, 0.0, 0.0], atol=1e-6)
+    assert targets["entity_valid"].all()
+    bins = config.model.time_bins
+    # Slip passes 1 mm at 0.018 s, the wall is pressed from 0.016 s; the window is 0 ... 0.02 s.
+    assert targets["change_times"][0, 2] == targets["change_times"][2, 0] == 2 + int(0.018 / 0.02 * bins)
+    assert targets["change_times"][0, 1] == 2 + int(0.016 / 0.02 * bins)
+    assert targets["contact_states"][0, 1] == 2 and targets["contact_states"][0, 2] == 2  # pressing; gripped at 0.02
+    assert not targets["change_valid"][1, 2] and not targets["contact_valid"][1, 2]
+    assert targets["future_response_valid"].all()
+    np.testing.assert_allclose(targets["future_actions"], [0.15] * 9)
+    reference = json.loads(str(episode.archives["diagnosis_reference_json"]))
+    assert reference["entities"] == ["tube", "hole", "hand"] and reference["slip_onset_s"] == pytest.approx(0.018)
+    offset = np.asarray(reference["actual_mouth_base_m"]) - np.asarray(reference["nominal_mouth_base_m"])
+    assert float(offset @ np.asarray(reference["station_axes_base"]["u"])) == pytest.approx(0.001)
+    assert all(not name.startswith(("hole", "diagnosis")) for name in episode.sensor)
+
+
+
+def test_history_ablation_keeps_last_frames_and_masks_older_trace(tmp_path):
+    from rch_pfn.runner import recent_history
+
+    _, dataset, _, _ = _import(tmp_path, "recorder_oracle")
+    evidence, target = dataset[0]
+    short, same_target = recent_history((evidence, target), 1)
+    assert same_target is target and short.frame_valid.shape == (1, 1)
+    assert short.timestamps[0, 0] == evidence.timestamps[0, -1] and short.query_time == evidence.query_time
+    kept = short.recorder.trace_valid[0]
+    assert kept.any() and (short.recorder.trace_times[0][kept] >= short.timestamps[0, 0]).all()
+    assert kept.sum() < evidence.recorder.trace_valid[0].sum()

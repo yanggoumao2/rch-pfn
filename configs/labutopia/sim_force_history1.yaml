@@ -1,0 +1,4 @@
+# History ablation: the same model and data, but every sample keeps only its last evidence frame.
+base: sim_force.yaml
+train:
+  history_frames: 1
