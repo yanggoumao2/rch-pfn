@@ -210,7 +210,7 @@ def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = Non
             if pose_count
             else None,
             "success_brier": success_brier / success_count if success_count else None,
-            "cameras": cameras,
+            "without_cameras": not cameras,
             "calibrated": False,
             "physical_closed_loop_evaluation": False,
             "aggregation": "scene-balanced; counts summed; one scene per predictive quadrature",
