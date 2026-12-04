@@ -9,6 +9,7 @@ import os
 import platform
 import random
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -18,9 +19,12 @@ from filelock import FileLock
 from .config import Config, config_from_dict
 from .data import EpisodeDataset, collate_episodes
 from .losses import ResearchLoss, aligned_pose_targets, match_entities, scales
-from .model import RCHPFN
+from .model import RCHPFN, appearance_embedding
 from .normalization import compute_input_statistics, statistics_summary
 from .pretrained import load_dinov2_vits14
+
+# Train fields a resumed run may change without altering the optimization it continues.
+RESUMABLE_TRAIN_FIELDS = {"steps", "device", "cpu_threads", "eval_every", "save_every", "vision_weights"}
 
 
 def write_json(path: Path, payload) -> None:
@@ -78,44 +82,47 @@ def source_fingerprint() -> str:
     return digest.hexdigest()
 
 
+CHECKPOINT_VERSION = 3
+
+
 def load_checkpoint(path: str | Path, device="cpu") -> dict:
     # No arbitrary pickle globals accepted. Only use provenance-checked project weights.
     checkpoint = torch.load(path, map_location=device, weights_only=True)
-    if checkpoint.get("format_version") not in (1, 2):
-        raise ValueError("unsupported checkpoint format")
+    if checkpoint.get("format_version") != CHECKPOINT_VERSION:
+        raise ValueError(f"checkpoint format must be {CHECKPOINT_VERSION}; older checkpoints predate the input contract")
     config_from_dict(checkpoint["config"])
     return checkpoint
 
 
-def load_model_state(model: torch.nn.Module, state: dict[str, torch.Tensor], checkpoint_version: int) -> None:
-    """Load legacy PFN weights while allowing the optional recorder modules to start fresh."""
-    if checkpoint_version == 1:
-        result = model.load_state_dict(state, strict=False)
-        allowed_missing = {
-            key for key in result.missing_keys
-            if key.startswith("recorder.")
-            or key.startswith("recorder_attention.")
-            or key == "recorder_null"
-        }
-        unexpected = set(result.unexpected_keys)
-        if unexpected or allowed_missing != set(result.missing_keys):
-            raise ValueError(
-                f"legacy checkpoint state mismatch: missing={result.missing_keys}, "
-                f"unexpected={result.unexpected_keys}"
-            )
-        return
-    model.load_state_dict(state, strict=True)
+def build_model(cfg: Config, checkpoint: dict | None = None, device="cpu"):
+    """Model and (with vision) its EMA appearance teacher, optionally restored from a checkpoint."""
+    model = RCHPFN(cfg.model)
+    teacher = None if model.slot_encoder.images is None else copy.deepcopy(model.slot_encoder.images)
+    if checkpoint is not None:
+        model.load_state_dict(checkpoint["model"], strict=True)
+        if teacher is not None:
+            teacher.load_state_dict(checkpoint["teacher"], strict=True)
+    model = model.to(device)
+    if teacher is not None:
+        teacher = teacher.to(device).eval().requires_grad_(False)
+    return model, teacher
+
+
+def appearance(teacher, target) -> torch.Tensor | None:
+    if teacher is None or target.cameras is None or target.cameras.future_image is None:
+        return None
+    if not target.cameras.future_image_valid.any():
+        return None
+    return appearance_embedding(teacher, target.cameras.future_image, target.cameras.future_image_valid)
 
 
 def save_checkpoint(path: Path, model, teacher, optimizer, cfg, step, manifest_hash, best) -> None:
     numpy_rng = np.random.get_state()
     payload = {
-        "format_version": 2,
-        "input_contract_version": 2,
-        "recorder_policy": cfg.model.recorder_policy,
+        "format_version": CHECKPOINT_VERSION,
         "config": cfg.to_dict(),
         "model": model.state_dict(),
-        "teacher": teacher.state_dict(),
+        "teacher": teacher.state_dict() if teacher is not None else None,
         "optimizer": optimizer.state_dict(),
         "step": step,
         "manifest_sha256": manifest_hash,
@@ -135,7 +142,6 @@ def save_checkpoint(path: Path, model, teacher, optimizer, cfg, step, manifest_h
             "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
         },
         "calibrated": False,
-        "training_backend": "see dataset manifest",
         "density_coordinates": "fixed xyz + local rotvec chart; not Haar density",
     }
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -144,21 +150,15 @@ def save_checkpoint(path: Path, model, teacher, optimizer, cfg, step, manifest_h
     os.replace(temporary, path)
 
 
-@torch.no_grad()
-def teacher_target(teacher, images, camera_valid):
-    b, c, _, h, w = images.shape
-    patches, valid = teacher.encode_images(
-        images[:, None],
-        torch.ones(b, 1, c, h, w, dtype=torch.bool, device=images.device),
-        camera_valid[:, None],
-    )
-    return (patches * valid[..., None]).sum((1, 2, 3)) / valid.sum((1, 2, 3)).clamp_min(1)[:, None]
+def without_cameras(sample):
+    evidence, target = sample
+    return replace(evidence, cameras=None), replace(target, cameras=None)
 
 
 @torch.no_grad()
-def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = None) -> dict:
+def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = None, cameras: bool = True) -> dict:
+    """Scene-balanced held-out metrics; ``cameras=False`` scores the camera-free input path."""
     model.eval()
-    teacher.eval()
     criterion = ResearchLoss(cfg)
     total: dict[str, float] = {}
     examples = 0
@@ -170,12 +170,11 @@ def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = Non
     # A fixed scene-balanced estimator avoids dependence on padding, MC batch grouping
     # and differing label counts. Training batch size does not change evaluation.
     for offset in range(stop):
-        batch = [dataset[offset]]
+        batch = [dataset[offset] if cameras else without_cameras(dataset[offset])]
         evidence, target = collate_episodes(batch)
         evidence, target = evidence.to(device), target.to(device)
         output = model(evidence, target.future_actions)
-        appearance = teacher_target(teacher, target.future_image, target.future_image_valid)
-        _, metrics = criterion(output, evidence, target, appearance)
+        _, metrics = criterion(output, evidence, target, appearance(teacher, target))
         count = len(batch)
         for key, value in metrics.items():
             total[key] = total.get(key, 0) + value * count
@@ -211,6 +210,7 @@ def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = Non
             if pose_count
             else None,
             "success_brier": success_brier / success_count if success_count else None,
+            "cameras": cameras,
             "calibrated": False,
             "physical_closed_loop_evaluation": False,
             "aggregation": "scene-balanced; counts summed; one scene per predictive quadrature",
@@ -245,67 +245,56 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
     if len(training) == 0:
         raise ValueError("training split is empty")
     manifest_hash = sha256(data_root / "manifest.json")
-    model = RCHPFN(cfg.model)
+    if resume and init_from:
+        raise ValueError("resume and initialization are distinct; specify only one")
+    restored = load_checkpoint(resume or init_from) if (resume or init_from) else None
+    if restored is not None and config_from_dict(restored["config"]).model != cfg.model:
+        raise ValueError("resume/initialization requires an identical model configuration")
+    model, teacher = build_model(cfg)
     backbone = None
     if cfg.model.vision_backbone:
-        if resume or init_from:
+        if restored is not None:
             backbone = {"backbone": cfg.model.vision_backbone, "source": "restored checkpoint"}
         elif not cfg.train.vision_weights:
             raise ValueError("model.vision_backbone needs train.vision_weights for a fresh run")
         else:
-            backbone = load_dinov2_vits14(model.visual, cfg.train.vision_weights)
+            backbone = load_dinov2_vits14(model.slot_encoder.images, cfg.train.vision_weights)
     normalization = None
     if model.normalizer is not None:
-        if resume or init_from:
+        if restored is not None:
             normalization = "restored checkpoint"
         else:
             stats = compute_input_statistics(training)
             model.normalizer.set_statistics(stats)
             normalization = {"source": "train split", **statistics_summary(stats)}
+    if restored is not None:
+        model, teacher = build_model(cfg, restored)
+    elif teacher is not None:
+        # The appearance teacher starts as the (possibly pretrained) image encoder.
+        teacher.load_state_dict(model.slot_encoder.images.state_dict())
     model = model.to(device)
-    # The appearance teacher starts as the (possibly pretrained) visual encoder.
-    teacher = copy.deepcopy(model.visual).eval().requires_grad_(False)
+    if teacher is not None:
+        teacher = teacher.to(device).eval().requires_grad_(False)
     optimizer = torch.optim.AdamW(
         [p for p in model.parameters() if p.requires_grad],
         lr=cfg.train.learning_rate, weight_decay=cfg.train.weight_decay,
     )
     criterion = ResearchLoss(cfg)
     first_step, best = 0, float("inf")
-    if resume and init_from:
-        raise ValueError("resume and initialization are distinct; specify only one")
-    if init_from:
-        checkpoint = load_checkpoint(init_from)
-        if config_from_dict(checkpoint["config"]).model != cfg.model:
-            raise ValueError("native initialization requires an identical model configuration")
-        load_model_state(model, checkpoint["model"], checkpoint["format_version"])
-        load_model_state(teacher, checkpoint["teacher"], checkpoint["format_version"])
     if resume:
-        checkpoint = load_checkpoint(resume)
+        checkpoint = restored
         previous = config_from_dict(checkpoint["config"])
-        if previous.model != cfg.model or previous.prior != cfg.prior:
-            raise ValueError("resume model/prior configuration mismatch")
-        for name in (
-            "seed",
-            "batch_size",
-            "learning_rate",
-            "weight_decay",
-            "grad_clip",
-            "vision_weight",
-            "state_weight",
-            "prediction_weight",
-            "geometry_weight",
-            "round1_weight",
-            "success_marginal_weight",
-            "ema_decay",
-        ):
-            if getattr(previous.train, name) != getattr(cfg.train, name):
-                raise ValueError(f"resume changes optimization semantics: {name}")
+        if previous.prior != cfg.prior:
+            raise ValueError("resume prior configuration mismatch")
+        changed = [
+            name for name in vars(cfg.train) if name not in RESUMABLE_TRAIN_FIELDS and getattr(previous.train, name) != getattr(cfg.train, name)
+        ]
+        if changed:
+            raise ValueError(f"resume changes optimization semantics: {changed}")
         if checkpoint["manifest_sha256"] != manifest_hash:
             raise ValueError("resume dataset changed")
         if checkpoint["source_sha256"] != source_fingerprint():
             raise ValueError("resume source changed; use --init-from for a new experiment")
-        load_model_state(model, checkpoint["model"], checkpoint["format_version"])
-        load_model_state(teacher, checkpoint["teacher"], checkpoint["format_version"])
         optimizer.load_state_dict(checkpoint["optimizer"])
         first_step, best = checkpoint["step"], checkpoint["best_validation"]
         rng = checkpoint["rng"]
@@ -339,15 +328,14 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
         model.train()
         # Sampling depends only on seed and step, so the resumed loader has the exact next batch.
         generator = torch.Generator().manual_seed(cfg.train.seed + step)
-        indices = torch.randint(
-            len(training), (cfg.train.batch_size,), generator=generator
-        ).tolist()
-        evidence, target = collate_episodes([training[index] for index in indices])
+        indices = torch.randint(len(training), (cfg.train.batch_size,), generator=generator).tolist()
+        drop = (torch.rand(cfg.train.batch_size, generator=generator) < cfg.train.camera_dropout).tolist()
+        samples = [without_cameras(training[i]) if dropped else training[i] for i, dropped in zip(indices, drop)]
+        evidence, target = collate_episodes(samples)
         evidence, target = evidence.to(device), target.to(device)
         optimizer.zero_grad(set_to_none=True)
         output = model(evidence, target.future_actions)
-        appearance = teacher_target(teacher, target.future_image, target.future_image_valid)
-        loss, metrics = criterion(output, evidence, target, appearance)
+        loss, metrics = criterion(output, evidence, target, appearance(teacher, target))
         if not torch.isfinite(loss):
             raise FloatingPointError(f"nonfinite loss at step {step + 1}")
         loss.backward()
@@ -355,9 +343,10 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
             model.parameters(), cfg.train.grad_clip, error_if_nonfinite=True
         )
         optimizer.step()
-        with torch.no_grad():
-            for ema, live in zip(teacher.parameters(), model.visual.parameters(), strict=True):
-                ema.lerp_(live, 1 - cfg.train.ema_decay)
+        if teacher is not None:
+            with torch.no_grad():
+                for ema, live in zip(teacher.parameters(), model.slot_encoder.images.parameters(), strict=True):
+                    ema.lerp_(live, 1 - cfg.train.ema_decay)
         metrics.update(
             {
                 "step": step + 1,
@@ -399,17 +388,14 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
     return summary
 
 
-def evaluate(checkpoint_path: Path, data_root: Path, split: str, device_name: str) -> dict:
+def evaluate(checkpoint_path: Path, data_root: Path, split: str, device_name: str, cameras: bool = True) -> dict:
     checkpoint = load_checkpoint(checkpoint_path)
     cfg = config_from_dict(checkpoint["config"])
     torch.set_num_threads(min(cfg.train.cpu_threads, os.cpu_count() or 1))
     device = device_for(device_name)
-    model = RCHPFN(cfg.model).to(device)
-    load_model_state(model, checkpoint["model"], checkpoint["format_version"])
-    teacher = copy.deepcopy(model.visual).eval().requires_grad_(False)
-    load_model_state(teacher, checkpoint["teacher"], checkpoint["format_version"])
+    model, teacher = build_model(cfg, checkpoint, device)
     dataset = EpisodeDataset(data_root, split, cfg)
-    report = evaluate_model(model, teacher, dataset, cfg, device)
+    report = evaluate_model(model, teacher, dataset, cfg, device, cameras=cameras)
     report.update(
         {
             "split": split,

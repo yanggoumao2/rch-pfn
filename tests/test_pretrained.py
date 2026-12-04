@@ -17,7 +17,7 @@ import pytest
 import torch
 
 from rch_pfn.config import ModelConfig
-from rch_pfn.model import RCHPFN, VisualSlots
+from rch_pfn.model import RCHPFN, ImageEncoder
 from rch_pfn.pretrained import load_dinov2_vits14
 
 WEIGHTS = os.environ.get("RCH_PFN_DINOV2_WEIGHTS", "")
@@ -54,7 +54,7 @@ def test_backbone_config_is_checked() -> None:
 @needs_official
 def test_patch_tokens_match_official_dinov2() -> None:
     torch.manual_seed(0)
-    visual = VisualSlots(_cfg()).eval()
+    visual = ImageEncoder(_cfg()).eval()
     load_dinov2_vits14(visual, WEIGHTS)
     ref = _official()
     images = torch.rand(2, 3, 224, 224)
@@ -68,7 +68,7 @@ def test_patch_tokens_match_official_dinov2() -> None:
     assert error < 1e-4, error
     # Guard against a trivially passing comparison: a random ViT must disagree.
     with torch.no_grad():
-        random = VisualSlots(_cfg()).eval().backbone_tokens(images, torch.ones(2, 224, 224, dtype=torch.bool))[0]
+        random = ImageEncoder(_cfg()).eval().backbone_tokens(images, torch.ones(2, 224, 224, dtype=torch.bool))[0]
     assert (random - theirs).abs().max().item() > 0.1
 
 
@@ -77,21 +77,21 @@ def test_frozen_backbone_gets_no_gradient_but_slots_do() -> None:
     cfg = _cfg(vision_freeze=True, dim=32, heads=4, slots=4, modes=2, core_layers=1, graph_layers=1,
                prediction_layers=1, relation_layers=1, slot_iterations=1, covariance_rank=2)
     model = RCHPFN(cfg)
-    load_dinov2_vits14(model.visual, WEIGHTS)
-    frozen = {id(p) for p in model.visual.backbone_parameters()}
+    load_dinov2_vits14(model.slot_encoder.images, WEIGHTS)
+    frozen = {id(p) for p in model.slot_encoder.images.backbone_parameters()}
     trainable = [n for n, p in model.named_parameters() if p.requires_grad]
     assert all(id(p) not in frozen for p in model.parameters() if p.requires_grad)
-    assert any(n.startswith("visual.to_dim") for n in trainable)
-    tokens, _ = model.visual.backbone_tokens(torch.rand(1, 3, 224, 224), torch.ones(1, 224, 224, dtype=torch.bool))
-    model.visual.to_dim(tokens).sum().backward()
-    assert all(p.grad is None for p in model.visual.backbone_parameters())
-    assert model.visual.to_dim.weight.grad is not None
+    assert any(n.startswith("slot_encoder.images.to_dim") for n in trainable)
+    tokens, _ = model.slot_encoder.images.backbone_tokens(torch.rand(1, 3, 224, 224), torch.ones(1, 224, 224, dtype=torch.bool))
+    model.slot_encoder.images.to_dim(tokens).sum().backward()
+    assert all(p.grad is None for p in model.slot_encoder.images.backbone_parameters())
+    assert model.slot_encoder.images.to_dim.weight.grad is not None
 
 
 def test_random_init_path_is_unchanged_by_the_backbone_option() -> None:
     torch.manual_seed(1)
     cfg = replace(ModelConfig(), vision_layers=2)
-    visual = VisualSlots(cfg).eval()
+    visual = ImageEncoder(cfg).eval()
     images = torch.rand(1, 3, 224, 224)
     valid = torch.ones(1, 224, 224, dtype=torch.bool)
     with torch.no_grad():

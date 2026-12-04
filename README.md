@@ -24,7 +24,6 @@ build for the chosen device, then:
 ```bash
 python -m pip install -e '.[dev]'
 rch-pfn generate --config configs/smoke.yaml --output data/smoke
-rch-pfn import-labutopia --motion recordings/run-001/motion.json --config configs/labutopia_deployable.yaml --output data/labutopia --system-id system-001 --episode-id episode-001 --split train
 rch-pfn validate-data --data data/smoke
 rch-pfn train --config configs/smoke.yaml --data data/smoke --run runs/smoke --device cpu
 rch-pfn evaluate --checkpoint runs/smoke/best.pt --data data/smoke --split test --output runs/smoke/test.json
@@ -33,26 +32,23 @@ pytest -q
 ```
 
 The generator renders procedural RGB kinematic scenes. It is an integration fixture,
-**not contact physics or LabUtopia training data**. Real recordings use the validated
-NPZ import/export API documented in [DATASET.md](docs/DATASET.md). Model supervision
-is physically separated from its sensor-only input dataclass.
+**not contact physics or LabUtopia training data**.
 
-The native LabUtopia importer accepts `motion.json` or `partial-motion.json` and stores
-the complete raw JSON archive inside each output NPZ, together with hashes and a field
-disposition manifest. It projects a bounded, validated recorder view for the model;
-phase boundaries are retained when the configured frame budget requires selection, and
-high-rate traces are reduced to the configured recorder trace budget. Use
-`configs/labutopia_deployable.yaml` for the deployable evidence policy or
-`configs/labutopia_oracle.yaml` for the explicit recorder-oracle policy. The command's
-`--policy` option overrides the policy in the selected config.
+LabUtopia data comes from simulated insertion runs (protocol v2.1). The physics layer
+has no images, so the default LabUtopia configs are camera-free (`model.vision: false`);
+rendered runs add an optional camera group, and `train.camera_dropout` trains one model
+on both. Import a frozen system-group manifest in one step:
 
-The importer is currently a file adapter. It does not acquire live RGB, camera
-calibration, robot responses, or physical completion checks. Applied joint targets
-populate the nine-dimensional action field, and measured joint positions/velocities
-populate the 18-dimensional robot field; fields absent from the native recorder remain
-zero or invalid placeholders where the contract requires them. It also
-expects the current LabUtopia body and joint layout. The retained source archive keeps
-the original JSON available while a real acquisition adapter is developed.
+```bash
+rch-pfn import-system-groups --groups data/system-groups-v2.1-20261108 \
+  --runs <p-layer>/runs <resample>/runs --config configs/labutopia/sim_force.yaml \
+  --output data/v2.1-p-sim_force
+```
+
+The input policy (`deployable`, `sim_force`, `recorder_oracle`) decides which
+simulator-only channels the model may read; each quantity enters the model once (joint
+states and commands as proprioception, base/hand poses as forward-kinematics anchors).
+Every record archives its source JSON byte-for-byte. See [DATASET.md](docs/DATASET.md).
 
 For a longer bounded development experiment, use `configs/pilot.yaml`. Full architecture
 defaults are in `configs/default.yaml` and `ModelConfig`; choose an explicit `cuda:N`
@@ -61,14 +57,14 @@ overwritten implicitly. No training daemon is started by installation.
 
 ## What is configurable
 
-Image/patch sizes; vision and context depth/width; camera count; slot capacity;
+Camera input on/off and camera dropout; image/patch sizes; vision and context depth/width; camera count; slot capacity;
 joint mode count and covariance rank; time bins; history budgets; action/robot/task
 dimensions; loss weights; optimizer; seed; task prior and split proportions. Unknown
 config keys fail early. A new sensor, task prior or controller can be introduced behind
 the typed boundaries without rewriting the shared inference core.
 
-Checkpoints contain resolved configuration, optimizer, RNG, EMA visual teacher, source
-and dataset fingerprints. `--resume` preserves the exact next optimizer step; changing
+Checkpoints contain resolved configuration, optimizer, RNG, the EMA image-encoder teacher
+(with vision), source and dataset fingerprints. `--resume` preserves the exact next optimizer step; changing
 source/data/config requires a new experiment. `--init-from` starts a new optimization
 run from an architecture-compatible native checkpoint.
 

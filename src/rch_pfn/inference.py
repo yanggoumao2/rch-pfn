@@ -10,12 +10,12 @@ from .config import ModelConfig
 from .geometry import pose_to_matrix, relative_transform
 from .losses import scales
 from .model import RCHPFN
-from .schema import EvidenceBatch, ModelOutput, RecorderEvidenceBatch
+from .schema import EvidenceBatch, ModelOutput, RecorderEvidence, groups
 
 
 @torch.no_grad()
 def belief_to_dict(output: ModelOutput, evidence: EvidenceBatch, cfg: ModelConfig) -> dict:
-    if evidence.images.shape[0] != 1:
+    if evidence.batch_size != 1:
         raise ValueError("JSON inference exports one scene at a time")
     belief = output.final
     physical_mean = belief.mean[0] * scales(cfg, belief.mean.device)
@@ -62,6 +62,43 @@ def belief_to_dict(output: ModelOutput, evidence: EvidenceBatch, cfg: ModelConfi
     return result
 
 
+def _concat_time(left, right, trace_capacity: int):
+    """Concatenate two records along evidence time; untimed fields come from ``right``."""
+    values = {}
+    for f in fields(left):
+        a, b = getattr(left, f.name), getattr(right, f.name)
+        if f.metadata.get("nested"):
+            if (a is None) != (b is None):
+                raise ValueError(f"{f.name} evidence must be present in every appended observation or none")
+            values[f.name] = None if a is None else _concat_time(a, b, trace_capacity)
+        elif f.metadata.get("time"):
+            values[f.name] = torch.cat([a, b], 1)
+        else:
+            values[f.name] = b
+    if isinstance(left, RecorderEvidence):
+        values.update(_merge_traces(left, right, trace_capacity))
+    return type(left)(**values)
+
+
+def _merge_traces(left: RecorderEvidence, right: RecorderEvidence, capacity: int) -> dict:
+    """Union of both high-rate traces, chronological, deduplicated by time, newest kept."""
+    traced = [row for row in (left, right) if row.trace_times is not None]
+    names = groups(RecorderEvidence)["trace"]
+    if not traced:
+        return dict.fromkeys(names)
+    merged = {name: torch.cat([getattr(row, name) for row in traced], 1) for name in names}
+    valid = merged["trace_valid"][0].nonzero().flatten()
+    if not valid.numel():
+        return dict.fromkeys(names)
+    times = merged["trace_times"][0, valid]
+    ordered = valid[torch.argsort(times, stable=True)]
+    ordered_times = merged["trace_times"][0, ordered]
+    distinct = torch.ones_like(ordered_times, dtype=torch.bool)
+    distinct[:-1] = ordered_times[:-1] != ordered_times[1:]
+    keep = ordered[distinct][-capacity:]
+    return {name: value[:, keep] for name, value in merged.items()}
+
+
 class StreamingSession:
     """Append actual observations, keep a bounded causal window, recompute belief.
 
@@ -75,28 +112,15 @@ class StreamingSession:
         self._external_segments: torch.Tensor | None = None
 
     def append(self, observation: EvidenceBatch) -> None:
-        if observation.images.shape[0] != 1:
+        if observation.batch_size != 1:
             raise ValueError("one scene per streaming session")
-        temporal_names = {f.name for f in fields(EvidenceBatch)} - {
-            "query_time",
-            "task",
-            "metric_valid",
-            "reference_version",
-            "recorder",
-        }
         keep = observation.frame_valid[0].nonzero().flatten()
         if not keep.numel():
             raise ValueError("cannot append an empty observed prefix")
-        observation = replace(
-            observation, **{name: getattr(observation, name)[:, keep] for name in temporal_names}
-        )
-        observation = replace(observation, recorder=_slice_recorder(observation.recorder, keep))
+        observation = observation.select_time(keep)
         # Stable external segment IDs can exceed the model's local window capacity.
         original_segments = observation.segment_ids.clone()
-        if (
-            original_segments.min() < 0
-            or (original_segments[:, 1:] < original_segments[:, :-1]).any()
-        ):
+        if original_segments.min() < 0 or (original_segments[:, 1:] < original_segments[:, :-1]).any():
             raise ValueError("external segment IDs must be chronological and nonnegative")
         _, local = original_segments.unique_consecutive(return_inverse=True)
         observation = replace(observation, segment_ids=local)
@@ -112,144 +136,27 @@ class StreamingSession:
             raise ValueError("reference changed; create a new session with explicit entity mapping")
         if not torch.equal(previous.task, observation.task):
             raise ValueError("task changed; create a new session")
-        if (
-            observation.timestamps[0, observation.frame_valid[0]].min()
-            < previous.timestamps[0, previous.frame_valid[0]].max()
-        ):
+        if observation.timestamps[0].min() < previous.timestamps[0].max():
             raise ValueError("late data must be aligned into a new causal prefix before append")
-        known = set(previous.source_ids[0, previous.frame_valid[0]].tolist())
-        if known.intersection(observation.source_ids[0, observation.frame_valid[0]].tolist()):
+        if set(previous.source_ids[0].tolist()).intersection(observation.source_ids[0].tolist()):
             raise ValueError("duplicate observed source ID")
-        values = {f.name: getattr(observation, f.name) for f in fields(EvidenceBatch)}
-        for name in temporal_names:
-            values[name] = torch.cat([getattr(previous, name), getattr(observation, name)], 1)
-        values["recorder"] = _concat_recorders(
-            previous.recorder, observation.recorder, self.model.cfg.recorder_trace_frames
-        )
-        values["segment_ids"] = torch.cat([self._external_segments, original_segments], 1)
+        merged = _concat_time(previous, observation, self.model.cfg.recorder_trace_frames)
+        external = torch.cat([self._external_segments, original_segments], 1)
         # Enforce segment and frame budgets, preserving chronological source IDs.
-        ids = values["segment_ids"][0]
-        unique = ids.unique_consecutive()
-        cutoff = unique[max(0, unique.numel() - self.model.cfg.max_segments)]
-        keep = (ids >= cutoff).nonzero().flatten()[-self.model.cfg.max_frames :]
-        for name in temporal_names:
-            values[name] = values[name][:, keep]
-        values["recorder"] = _slice_recorder(values["recorder"], keep)
-        retained_external_segments = values["segment_ids"].clone()
-        _, remapped = values["segment_ids"].unique_consecutive(return_inverse=True)
-        values["segment_ids"] = remapped
-        result = EvidenceBatch(**values)
-        result.validate(self.model.cfg)
-        self.evidence = result
-        self._external_segments = retained_external_segments
+        cfg = self.model.cfg
+        unique = external[0].unique_consecutive()
+        cutoff = unique[max(0, unique.numel() - cfg.max_segments)]
+        keep = (external[0] >= cutoff).nonzero().flatten()[-cfg.max_frames :]
+        merged = merged.select_time(keep)
+        external = external[:, keep]
+        _, remapped = external.unique_consecutive(return_inverse=True)
+        merged = replace(merged, segment_ids=remapped)
+        merged.validate(cfg)
+        self.evidence = merged
+        self._external_segments = external
 
     @torch.no_grad()
     def infer(self, future_actions=None) -> ModelOutput:
         if self.evidence is None:
             raise ValueError("no observations")
         return self.model(self.evidence, future_actions)
-
-
-def _slice_recorder(
-    recorder: RecorderEvidenceBatch | None, keep: torch.Tensor
-) -> RecorderEvidenceBatch | None:
-    if recorder is None:
-        return None
-    temporal = {
-        "body_positions",
-        "body_orientations_wxyz",
-        "body_valid",
-        "joint_positions",
-        "joint_velocities",
-        "joint_targets",
-        "applied_targets",
-        "joint_valid",
-        "contact_force_base",
-        "contact_normal_force",
-        "contact_count",
-        "contact_valid",
-        "contact_points_base",
-        "contact_normals_base",
-        "contact_separations",
-        "contact_point_valid",
-        "phase_ids",
-        "phase_valid",
-        "sample_time",
-        "sample_valid",
-    }
-    return replace(recorder, **{name: getattr(recorder, name)[:, keep] for name in temporal})
-
-
-def _concat_recorders(
-    left: RecorderEvidenceBatch | None,
-    right: RecorderEvidenceBatch | None,
-    max_trace_frames: int,
-) -> RecorderEvidenceBatch | None:
-    temporal = {
-        "body_positions",
-        "body_orientations_wxyz",
-        "body_valid",
-        "joint_positions",
-        "joint_velocities",
-        "joint_targets",
-        "applied_targets",
-        "joint_valid",
-        "contact_force_base",
-        "contact_normal_force",
-        "contact_count",
-        "contact_valid",
-        "contact_points_base",
-        "contact_normals_base",
-        "contact_separations",
-        "contact_point_valid",
-        "phase_ids",
-        "phase_valid",
-        "sample_time",
-        "sample_valid",
-    }
-    trace_names = {
-        "trace_times",
-        "trace_body_positions",
-        "trace_body_orientations_wxyz",
-        "trace_valid",
-    }
-    if left is None and right is None:
-        return None
-    template = left if left is not None else right
-    assert template is not None
-    left_frames = left.sample_valid.shape[1] if left is not None else 0
-    right_frames = right.sample_valid.shape[1] if right is not None else 0
-    values: dict[str, torch.Tensor | None] = {}
-    for name in temporal:
-        sample = getattr(template, name)
-        assert sample is not None
-        left_value = getattr(left, name) if left is not None else sample.new_zeros((1, left_frames, *sample.shape[2:]))
-        right_value = getattr(right, name) if right is not None else sample.new_zeros((1, right_frames, *sample.shape[2:]))
-        values[name] = torch.cat([left_value, right_value], dim=1)
-
-    traced = [
-        row
-        for row in (left, right)
-        if row is not None and row.trace_times is not None and row.trace_valid is not None
-    ]
-    if traced:
-        trace_values = {
-            name: torch.cat([getattr(row, name) for row in traced], dim=1)
-            for name in trace_names
-        }
-        valid_indices = trace_values["trace_valid"][0].nonzero().flatten()
-        if valid_indices.numel():
-            times = trace_values["trace_times"][:, valid_indices]
-            order = torch.argsort(times[0], stable=True)
-            ordered = valid_indices[order]
-            ordered_times = trace_values["trace_times"][0, ordered]
-            keep = torch.ones_like(ordered_times, dtype=torch.bool)
-            keep[:-1] = ordered_times[:-1] != ordered_times[1:]
-            ordered = ordered[keep][-max_trace_frames:]
-            for name in trace_names:
-                values[name] = trace_values[name][:, ordered]
-        else:
-            values.update({name: None for name in trace_names})
-    else:
-        values.update({name: None for name in trace_names})
-    return RecorderEvidenceBatch(**values)

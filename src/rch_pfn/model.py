@@ -1,7 +1,9 @@
-"""Shared two-pass visual relation inference.
+"""Shared two-pass relation inference over object slots, robot anchors and recorder channels.
 
-The context/query split prevents queries from writing answers into evidence.
-Modes remain separate through conditioning and the second shared graph decoder.
+The context/query split prevents queries from writing answers into evidence. Modes remain
+separate through conditioning and the second shared graph decoder. Camera input is optional:
+without it the object slots are a learned prior and the belief rests on proprioception,
+commands and (policy permitting) recorder channels.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from torch.nn import functional as F
 from .config import ModelConfig
 from .normalization import InputNormalizer
 from .recorder_encoder import RecorderEncoder
-from .schema import EvidenceBatch, JointBelief, ModelOutput
+from .schema import CameraEvidence, EvidenceBatch, JointBelief, ModelOutput
 
 
 def mlp(in_dim: int, hidden: int, out_dim: int) -> nn.Sequential:
@@ -34,18 +36,16 @@ def time_features(times: Tensor) -> Tensor:
     return torch.stack([times, times.sin(), times.cos(), torch.log1p(times.abs())], -1)
 
 
-class VisualSlots(nn.Module):
-    """Frame-local ViT and causal recurrent soft slots with an unexplained patch path."""
+class ImageEncoder(nn.Module):
+    """Frame-local ViT producing patch tokens; the appearance teacher is an EMA copy of it."""
 
     def __init__(self, cfg: ModelConfig):
         super().__init__()
         self.cfg = cfg
-        d, v, s = cfg.dim, cfg.vision_dim, cfg.slots
-        self.patch = nn.Conv2d(3, v, cfg.patch_size, stride=cfg.patch_size)
-        self.positions = nn.Parameter(
-            torch.randn(1, (cfg.image_size // cfg.patch_size) ** 2, v) * 0.02
-        )
+        v = cfg.vision_dim
         pretrained = bool(cfg.vision_backbone)
+        self.patch = nn.Conv2d(3, v, cfg.patch_size, stride=cfg.patch_size)
+        self.positions = nn.Parameter(torch.randn(1, (cfg.image_size // cfg.patch_size) ** 2, v) * 0.02)
         self.vision = encoder(
             v, cfg.vision_heads, cfg.vision_layers, cfg.ff_multiplier,
             0.0 if pretrained else cfg.dropout, 1e-6 if pretrained else 1e-5,
@@ -56,42 +56,14 @@ class VisualSlots(nn.Module):
         if pretrained:
             self.register_buffer("pixel_mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
             self.register_buffer("pixel_std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
-        self.to_dim = nn.Linear(v, d)
-        self.camera_embedding = nn.Embedding(cfg.max_cameras, d)
-        self.calibration = mlp(25, d, d)
-        self.initial = nn.Parameter(torch.randn(1, s, d) * 0.02)
-        self.cross = nn.MultiheadAttention(d, cfg.heads, cfg.dropout, batch_first=True)
-        self.norm = nn.LayerNorm(d)
-        self.update = nn.GRUCell(d, d)
-        self.refine = mlp(d, d * 2, d)
-        self.presence = nn.Linear(d, 1)
-        self.association_q = nn.Linear(d, d)
-        self.association_k = nn.Linear(d, d)
-        self.unmatched = nn.Linear(d, 1)
-        self.background = nn.Parameter(torch.zeros(1, 1, d))
-        self.mask_q = nn.Linear(d, d)
-        self.mask_k = nn.Linear(d, d)
-        self.pixel_decoder = mlp(d, d * 2, 3 * cfg.patch_size**2)
+        self.to_dim = nn.Linear(v, cfg.dim)
         if cfg.vision_freeze:
-            for module in (self.patch, self.vision):
-                module.requires_grad_(False)
-            self.positions.requires_grad_(False)
-            self.null_patch.requires_grad_(False)
+            for parameter in self.backbone_parameters():
+                parameter.requires_grad_(False)
 
     def backbone_parameters(self) -> list[nn.Parameter]:
         """Parameters that a pretrained vision_backbone checkpoint provides."""
         return [self.positions, self.null_patch, *self.patch.parameters(), *self.vision.parameters()]
-
-    def encode_images(
-        self, images: Tensor, pixel_valid: Tensor, camera_valid: Tensor
-    ) -> tuple[Tensor, Tensor]:
-        b, t, c, _, h, w = images.shape
-        cfg = self.cfg
-        valid_pixels = pixel_valid & camera_valid[..., None, None]
-        encoded, mask = self.backbone_tokens(
-            images.reshape(-1, 3, h, w), valid_pixels.reshape(-1, h, w)
-        )
-        return self.to_dim(encoded).reshape(b, t, c, -1, cfg.dim), mask.reshape(b, t, c, -1)
 
     def backbone_tokens(self, images: Tensor, valid_pixels: Tensor) -> tuple[Tensor, Tensor]:
         """ViT patch tokens [N,P,vision_dim] for RGB [N,3,H,W] in [0,1] and pixel masks [N,H,W]."""
@@ -99,123 +71,124 @@ class VisualSlots(nn.Module):
         h, w = images.shape[-2:]
         if cfg.vision_backbone:
             images = (images - self.pixel_mean) / self.pixel_std
-        clean = images * valid_pixels[:, None]
-        patches = self.patch(clean).flatten(2).transpose(1, 2)
-        mask = (
-            F.avg_pool2d(
-                valid_pixels.float().reshape(-1, 1, h, w), cfg.patch_size, cfg.patch_size
-            ).flatten(1)
-            > 0
-        )
-        patches = patches + self.positions
-        null = self.null_patch.expand(patches.shape[0], -1, -1)
-        augmented = torch.cat([patches, null], 1)
+        patches = self.patch(images * valid_pixels[:, None]).flatten(2).transpose(1, 2)
+        mask = F.avg_pool2d(valid_pixels.float().reshape(-1, 1, h, w), cfg.patch_size).flatten(1) > 0
+        augmented = torch.cat([patches + self.positions, self.null_patch.expand(patches.shape[0], -1, -1)], 1)
         augmented_mask = torch.cat([mask, torch.ones_like(mask[:, :1])], 1)
-        encoded = self.vision(augmented, src_key_padding_mask=~augmented_mask)[:, :-1]
-        return encoded, mask
+        return self.vision(augmented, src_key_padding_mask=~augmented_mask)[:, :-1], mask
 
-    def forward(self, evidence: EvidenceBatch) -> dict[str, Tensor]:
-        cfg, d = self.cfg, self.cfg.dim
-        b, t, c, _, h, w = evidence.images.shape
-        visual_valid = (
-            evidence.camera_valid
-            & evidence.frame_valid[..., None]
-            & evidence.pixel_valid.flatten(-2).any(-1)
-        )
-        if not visual_valid.any():
-            slots = self.initial[:, None].expand(b, t, -1, -1)
-            initial = slots.reshape(b * t, cfg.slots, d)
-            association = self.association_q(initial) @ self.association_k(initial).transpose(-1, -2)
-            association = torch.cat(
-                [association / math.sqrt(d), self.unmatched(initial)], -1
-            ).reshape(b, t, cfg.slots, cfg.slots + 1)
+    def forward(self, images: Tensor, pixel_valid: Tensor, camera_valid: Tensor) -> tuple[Tensor, Tensor]:
+        """[B,T,C,3,H,W] -> tokens [B,T,C,P,D] and token validity [B,T,C,P]."""
+        b, t, c, _, h, w = images.shape
+        valid_pixels = pixel_valid & camera_valid[..., None, None]
+        tokens, mask = self.backbone_tokens(images.reshape(-1, 3, h, w), valid_pixels.reshape(-1, h, w))
+        return self.to_dim(tokens).reshape(b, t, c, -1, self.cfg.dim), mask.reshape(b, t, c, -1)
+
+
+@torch.no_grad()
+def appearance_embedding(images: ImageEncoder, future_image: Tensor, future_valid: Tensor) -> Tensor:
+    """Mean patch token of the next frame [B,D]; the prediction head's appearance target."""
+    b, c, _, h, w = future_image.shape
+    tokens, valid = images(
+        future_image[:, None],
+        torch.ones(b, 1, c, h, w, dtype=torch.bool, device=future_image.device),
+        future_valid[:, None],
+    )
+    return (tokens * valid[..., None]).sum((1, 2, 3)) / valid.sum((1, 2, 3)).clamp_min(1)[:, None]
+
+
+class SlotEncoder(nn.Module):
+    """Object slots: causal recurrent soft slots over image tokens, or the learned prior.
+
+    Frames (or whole samples) without camera pixels keep the previous slot state, starting
+    from the prior, so a camera-free sample is represented identically in any batch.
+    """
+
+    def __init__(self, cfg: ModelConfig):
+        super().__init__()
+        self.cfg = cfg
+        d, s = cfg.dim, cfg.slots
+        self.initial = nn.Parameter(torch.randn(1, s, d) * 0.02)
+        self.background = nn.Parameter(torch.zeros(1, 1, d))
+        self.presence = nn.Linear(d, 1)
+        self.association_q = nn.Linear(d, d)
+        self.association_k = nn.Linear(d, d)
+        self.unmatched = nn.Linear(d, 1)
+        self.images = ImageEncoder(cfg) if cfg.vision else None
+        if cfg.vision:
+            self.camera_embedding = nn.Embedding(cfg.max_cameras, d)
+            self.calibration = mlp(25, d, d)
+            self.cross = nn.MultiheadAttention(d, cfg.heads, cfg.dropout, batch_first=True)
+            self.norm = nn.LayerNorm(d)
+            self.update = nn.GRUCell(d, d)
+            self.refine = mlp(d, d * 2, d)
+            self.mask_q = nn.Linear(d, d)
+            self.mask_k = nn.Linear(d, d)
+            self.pixel_decoder = mlp(d, d * 2, 3 * cfg.patch_size**2)
+
+    def _association(self, current: Tensor, previous: Tensor) -> Tensor:
+        logits = self.association_q(current) @ self.association_k(previous).transpose(-1, -2)
+        return torch.cat([logits / math.sqrt(self.cfg.dim), self.unmatched(current)], -1)
+
+    def forward(self, evidence: EvidenceBatch) -> dict[str, Tensor | None]:
+        b, t = evidence.frame_valid.shape
+        cameras = evidence.cameras
+        if cameras is None or not cameras.visible(evidence.frame_valid).any():
+            prior = self.initial.expand(b * t, -1, -1)
             return {
-                "slots": slots,
-                "masks": evidence.images.new_zeros(
-                    b, t, cfg.slots + 1, c, (h // cfg.patch_size) ** 2
-                ),
-                "presence": self.presence(initial).squeeze(-1).reshape(b, t, cfg.slots),
-                "association": association,
-                "reconstruction": torch.zeros_like(evidence.images),
+                "slots": self.initial[:, None].expand(b, t, -1, -1),
+                "presence": self.presence(prior).squeeze(-1).reshape(b, t, -1),
+                "association": self._association(prior, prior).reshape(b, t, self.cfg.slots, -1),
                 "background": self.background.expand(b, t, -1),
+                "masks": None,
+                "reconstruction": None,
             }
-        patches, patch_valid = self.encode_images(
-            evidence.images,
-            evidence.pixel_valid,
-            evidence.camera_valid & evidence.frame_valid[..., None],
-        )
+        return self._track(evidence, cameras)
+
+    def _track(self, evidence: EvidenceBatch, cameras: CameraEvidence) -> dict[str, Tensor]:
+        cfg, d = self.cfg, self.cfg.dim
+        frame_cameras = cameras.camera_valid & evidence.frame_valid[..., None]
+        patches, patch_valid = self.images(cameras.images, cameras.pixel_valid, frame_cameras)
         b, t, c, p, _ = patches.shape
         cam = self.camera_embedding(torch.arange(c, device=patches.device))
-        patches = (
-            patches
-            + cam[None, None, :, None]
-            + self.calibration(evidence.calibration)[..., None, :]
-        )
+        patches = patches + cam[None, None, :, None] + self.calibration(cameras.calibration)[..., None, :]
         previous = self.initial.expand(b, -1, -1)
-        slots, masks, presences, associations, recons, backgrounds = [], [], [], [], [], []
+        outputs: dict[str, list[Tensor]] = {name: [] for name in ("slots", "masks", "presence", "association", "reconstruction", "background")}
         for index in range(t):
             context = patches[:, index].reshape(b, c * p, d)
             valid = patch_valid[:, index].reshape(b, c * p)
-            # A null entry ensures missing cameras never produce NaN attention.
+            # The background entry keeps attention finite when a camera is missing.
             context_null = torch.cat([context, self.background.expand(b, -1, -1)], 1)
-            valid_null = torch.cat(
-                [valid, torch.ones(b, 1, dtype=torch.bool, device=valid.device)], 1
-            )
+            valid_null = torch.cat([valid, valid.new_ones(b, 1)], 1)
             current = previous
             for _ in range(cfg.slot_iterations):
-                read = self.cross(
-                    self.norm(current),
-                    context_null,
-                    context_null,
-                    key_padding_mask=~valid_null,
-                    need_weights=False,
-                )[0]
+                read = self.cross(self.norm(current), context_null, context_null, key_padding_mask=~valid_null, need_weights=False)[0]
                 current = self.update(read.reshape(-1, d), current.reshape(-1, d)).reshape(b, -1, d)
                 current = current + self.refine(self.norm(current))
-            assoc = self.association_q(current) @ self.association_k(previous).transpose(-1, -2)
-            assoc = torch.cat([assoc / math.sqrt(d), self.unmatched(current)], -1)
-            # Recurrent slots carry identity information; unmatched can suppress it.
-            memory = assoc.softmax(-1)[..., :-1] @ previous
-            current = current + memory
+            association = self._association(current, previous)
+            # Recurrent slots carry identity; the unmatched column can suppress it.
+            current = current + association.softmax(-1)[..., :-1] @ previous
             frame_ok = evidence.frame_valid[:, index] & valid.any(-1)
             current = torch.where(frame_ok[:, None, None], current, previous)
-            bg = self.background.expand(b, -1, -1)
-            all_slots = torch.cat([current, bg], 1)
-            mask_logits = (
-                self.mask_q(all_slots) @ self.mask_k(context).transpose(-1, -2) / math.sqrt(d)
-            )
-            weights = mask_logits.softmax(1)
-            reconstructed = weights.transpose(1, 2) @ all_slots
-            rgb_patches = self.pixel_decoder(reconstructed).reshape(b * c, p, -1).transpose(1, 2)
-            rgb = (
-                F.fold(
-                    rgb_patches,
-                    (cfg.image_size, cfg.image_size),
-                    cfg.patch_size,
-                    stride=cfg.patch_size,
-                )
-                .sigmoid()
-                .reshape(b, c, 3, cfg.image_size, cfg.image_size)
-            )
+            # A frame without pixels keeps the previous state; report that state's association.
+            association = torch.where(frame_ok[:, None, None], association, self._association(previous, previous))
+            all_slots = torch.cat([current, self.background.expand(b, -1, -1)], 1)
+            weights = (self.mask_q(all_slots) @ self.mask_k(context).transpose(-1, -2) / math.sqrt(d)).softmax(1)
+            rgb = F.fold(
+                self.pixel_decoder(weights.transpose(1, 2) @ all_slots).reshape(b * c, p, -1).transpose(1, 2),
+                (cfg.image_size, cfg.image_size), cfg.patch_size, stride=cfg.patch_size,
+            ).sigmoid().reshape(b, c, 3, cfg.image_size, cfg.image_size)
             bg_weight = weights[:, -1] * valid
-            raw_background = (context * bg_weight[..., None]).sum(1) / bg_weight.sum(1).clamp_min(
-                1
-            )[:, None]
-            slots.append(current)
-            masks.append(weights.reshape(b, cfg.slots + 1, c, p))
-            presences.append(self.presence(current).squeeze(-1))
-            associations.append(assoc)
-            backgrounds.append(raw_background)
-            recons.append(rgb)
+            observed = (context * bg_weight[..., None]).sum(1) / bg_weight.sum(1).clamp_min(1)[:, None]
+            background = torch.where(bg_weight.sum(1, keepdim=True) > 0, observed, self.background[:, 0])
+            outputs["slots"].append(current)
+            outputs["masks"].append(weights.reshape(b, cfg.slots + 1, c, p))
+            outputs["presence"].append(self.presence(current).squeeze(-1))
+            outputs["association"].append(association)
+            outputs["reconstruction"].append(rgb)
+            outputs["background"].append(background)
             previous = current
-        return {
-            "slots": torch.stack(slots, 1),
-            "masks": torch.stack(masks, 1),
-            "presence": torch.stack(presences, 1),
-            "association": torch.stack(associations, 1),
-            "reconstruction": torch.stack(recons, 1),
-            "background": torch.stack(backgrounds, 1),
-        }
+        return {name: torch.stack(values, 1) for name, values in outputs.items()}
 
 
 class ContextBlock(nn.Module):
@@ -251,9 +224,7 @@ class SharedContextCore(nn.Module):
         self.blocks = nn.ModuleList([ContextBlock(cfg) for _ in range(cfg.core_layers)])
         self.norm = nn.LayerNorm(cfg.dim)
 
-    def forward(
-        self, context: Tensor, valid: Tensor, query: Tensor, bias: Tensor | None = None
-    ) -> Tensor:
+    def forward(self, context: Tensor, valid: Tensor, query: Tensor, bias: Tensor | None = None) -> Tensor:
         for block in self.blocks:
             # Queries cannot alter evidence, including on the next layer.
             query = block.query(query, context, valid, bias)
@@ -276,9 +247,7 @@ class SceneDecoder(nn.Module):
         self.relevance = nn.Linear(cfg.dim, 1)
         self.contact = nn.Linear(cfg.dim, 3)
 
-    def forward(
-        self, edge_features: Tensor, latest_nodes: Tensor, background: Tensor, edge_index: Tensor
-    ) -> JointBelief:
+    def forward(self, edge_features: Tensor, latest_nodes: Tensor, background: Tensor, edge_index: Tensor) -> JointBelief:
         # edge_features [B,K,E,D]; both passes call exactly this same decoder.
         b, k, _, d = edge_features.shape
         n, s, cfg = latest_nodes.shape[1], self.cfg.slots, self.cfg
@@ -289,20 +258,14 @@ class SceneDecoder(nn.Module):
         nodes = nodes + aggregate / (2 * (n - 1))
         mode = self.modes[None, :k, None].expand(b, -1, -1, -1)
         bg = background[:, None, None].expand(-1, k, -1, -1)
-        graph = torch.cat([nodes, mode, bg], 2).reshape(b * k, n + 2, d)
-        decoded = self.graph(graph).reshape(b, k, n + 2, d)
+        decoded = self.graph(torch.cat([nodes, mode, bg], 2).reshape(b * k, n + 2, d)).reshape(b, k, n + 2, d)
         nodes = decoded[:, :, :n]
-        means = self.pose(nodes[:, :, :s])
         diagonal = (F.softplus(self.variance(nodes[:, :, :s])) + cfg.min_std).square().flatten(-2)
-        factor = self.factor(nodes[:, :, :s]).reshape(b, k, s * 6, cfg.covariance_rank) / math.sqrt(
-            cfg.covariance_rank
-        )
-        relation = self.relations(
-            torch.cat([nodes[:, :, edge_index[0]], nodes[:, :, edge_index[1]]], -1)
-        )
+        factor = self.factor(nodes[:, :, :s]).reshape(b, k, s * 6, cfg.covariance_rank) / math.sqrt(cfg.covariance_rank)
+        relation = self.relations(torch.cat([nodes[:, :, edge_index[0]], nodes[:, :, edge_index[1]]], -1))
         return JointBelief(
             self.score(decoded[:, :, n]).squeeze(-1),
-            means,
+            self.pose(nodes[:, :, :s]),
             diagonal,
             factor,
             nodes,
@@ -322,22 +285,18 @@ class HistoryConditioner(nn.Module):
         self.expected = mlp(d * 2 + cfg.action_dim + 4, d, d)
         self.condition = mlp(d * 3 + 4, d, d + 1)
 
-    def forward(
-        self, hypothesis: Tensor, context: Tensor, actions: Tensor, times: Tensor, valid: Tensor
-    ) -> tuple[Tensor, Tensor, Tensor]:
+    def forward(self, hypothesis: Tensor, context: Tensor, actions: Tensor, times: Tensor, valid: Tensor):
         # [B,K,E,2D] hypothesis; [B,E,L,D] original evidence tokens.
         b, k, e, _ = hypothesis.shape
         length, d = context.shape[-2:]
         hyp = hypothesis[..., None, :].expand(-1, -1, -1, length, -1)
         tf = time_features(times)[:, None, None].expand(-1, k, e, -1, -1)
         act = actions[:, None, None].expand(-1, k, e, -1, -1)
-        expected = self.expected(torch.cat([hyp, act, tf], -1))
-        residual = context[:, None] - expected
+        residual = context[:, None] - self.expected(torch.cat([hyp, act, tf], -1))
         conditioned = self.condition(torch.cat([hyp, residual, tf], -1))
         support = valid[:, None, None, :, None]
         delta = (conditioned[..., :d] * support).sum(-2) / support.sum(-2).clamp_min(1)
-        bias = self.cfg.bias_bound * conditioned[..., -1].tanh()
-        bias = bias.masked_fill(~valid[:, None, None], 0)
+        bias = (self.cfg.bias_bound * conditioned[..., -1].tanh()).masked_fill(~valid[:, None, None], 0)
         error = residual.square().mean(-1).masked_fill(~valid[:, None, None], 0)
         return delta, bias, error
 
@@ -351,27 +310,31 @@ class ActionPredictor(nn.Module):
         self.action = mlp(cfg.action_dim, cfg.dim, cfg.dim)
         self.pose = nn.Linear(6, cfg.dim)
         self.blocks = nn.ModuleList(
-            [
-                nn.MultiheadAttention(cfg.dim, cfg.heads, cfg.dropout, batch_first=True)
-                for _ in range(cfg.prediction_layers)
-            ]
+            [nn.MultiheadAttention(cfg.dim, cfg.heads, cfg.dropout, batch_first=True) for _ in range(cfg.prediction_layers)]
         )
         self.norm = nn.LayerNorm(cfg.dim)
-        self.head = mlp(cfg.dim, cfg.dim * 2, cfg.robot_dim * 2 + cfg.dim * 2 + 1)
+        # Appearance outputs exist only when there is an image encoder to supply their target.
+        self.appearance = cfg.vision
+        width = cfg.robot_dim * 2 + (cfg.dim * 2 if cfg.vision else 0) + 1
+        self.head = mlp(cfg.dim, cfg.dim * 2, width)
+
+    def _noise(self, b: int, k: int, m: int, device) -> tuple[Tensor, Tensor]:
+        """Training: fresh draws. Evaluation: the same fixed quadrature for every scene, so a
+        scene's prediction never depends on which other scenes share its batch."""
+        shapes = ((k, m, self.cfg.covariance_rank, 1), (k, m, self.cfg.slots * 6))
+        if self.training:
+            return tuple(torch.randn(b, *shape, device=device) for shape in shapes)
+        generator = torch.Generator(device=device).manual_seed(1729)
+        scene = [torch.randn(*shape, device=device, generator=generator) for shape in shapes]
+        return tuple(value.expand(b, *value.shape) for value in scene)
 
     def forward(self, belief: JointBelief, action: Tensor) -> dict[str, Tensor]:
         b, k, n, d = belief.node_features.shape
         cfg = self.cfg
-        # Joint samples preserve low-rank dependence. Fixed quadrature seed at evaluation
+        # Joint samples preserve low-rank dependence. A fixed quadrature seed at evaluation
         # makes reports reproducible without replacing uncertain states by their means.
         m = cfg.predictive_samples
-        generator = (
-            None if self.training else torch.Generator(device=action.device).manual_seed(1729)
-        )
-        shared = torch.randn(
-            b, k, m, cfg.covariance_rank, 1, device=action.device, generator=generator
-        )
-        eps = torch.randn(b, k, m, cfg.slots * 6, device=action.device, generator=generator)
+        shared, eps = self._noise(b, k, m, action.device)
         sample = (
             belief.mean.flatten(-2)[:, :, None]
             + belief.diagonal.sqrt()[:, :, None] * eps
@@ -379,24 +342,23 @@ class ActionPredictor(nn.Module):
         )
         poses = sample.reshape(b, k * m, cfg.slots, 6)
         pose_features = F.pad(self.pose(poses), (0, 0, 0, n - cfg.slots))
-        repeated_nodes = (
-            belief.node_features[:, :, None].expand(-1, -1, m, -1, -1).reshape(b, k * m, n, d)
-        )
+        repeated_nodes = belief.node_features[:, :, None].expand(-1, -1, m, -1, -1).reshape(b, k * m, n, d)
         context = (repeated_nodes + pose_features).reshape(b * k * m, n, d)
         q = self.action(action)[:, None, None].expand(-1, k * m, -1, -1).reshape(b * k * m, 1, d)
         for attention in self.blocks:
             q = q + attention(self.norm(q), context, context, need_weights=False)[0]
         values = self.head(self.norm(q[:, 0])).reshape(b, k * m, -1)
         r = cfg.robot_dim
-        return {
-            "mixture_logits": belief.logits[..., None].expand(-1, -1, m).reshape(b, k * m)
-            - math.log(m),
+        result = {
+            "mixture_logits": belief.logits[..., None].expand(-1, -1, m).reshape(b, k * m) - math.log(m),
             "response_mean": values[..., :r],
             "response_std": F.softplus(values[..., r : 2 * r]) + cfg.min_std,
-            "appearance_mean": values[..., 2 * r : 2 * r + d],
-            "appearance_std": F.softplus(values[..., 2 * r + d : 2 * r + 2 * d]) + cfg.min_std,
             "success_logits": values[..., -1],
         }
+        if self.appearance:
+            result["appearance_mean"] = values[..., 2 * r : 2 * r + d]
+            result["appearance_std"] = F.softplus(values[..., 2 * r + d : 2 * r + 2 * d]) + cfg.min_std
+        return result
 
 
 class RCHPFN(nn.Module):
@@ -405,7 +367,7 @@ class RCHPFN(nn.Module):
         cfg.validate()
         self.cfg = cfg
         d = cfg.dim
-        self.visual = VisualSlots(cfg)
+        self.slot_encoder = SlotEncoder(cfg)
         self.anchor = mlp(16, d, d)
         self.robot = mlp(cfg.robot_dim + cfg.action_dim + 2 * cfg.outcome_dim + 4, d, d)
         self.task = mlp(cfg.task_dim, d, d)
@@ -420,37 +382,27 @@ class RCHPFN(nn.Module):
         self.conditioner = HistoryConditioner(cfg)
         self.hypothesis_state = mlp(12 + cfg.time_bins + 3, d, d * 2)
         self.predictor = ActionPredictor(cfg)
-        self.recorder = RecorderEncoder(cfg) if cfg.recorder_enabled else None
-        self.recorder_attention = (
-            nn.MultiheadAttention(d, cfg.heads, cfg.dropout, batch_first=True)
-            if cfg.recorder_enabled
-            else None
-        )
-        self.recorder_null = nn.Parameter(torch.zeros(1, 1, d)) if cfg.recorder_enabled else None
-        # Absent unless enabled, so existing checkpoints keep loading strictly.
+        if cfg.recorder_enabled:
+            self.recorder = RecorderEncoder(cfg)
+            self.recorder_attention = nn.MultiheadAttention(d, cfg.heads, cfg.dropout, batch_first=True)
+            self.recorder_null = nn.Parameter(torch.zeros(1, 1, d))
         self.normalizer = InputNormalizer(cfg) if cfg.input_normalization else None
         n = cfg.slots + 2
         edge = torch.ones(n, n, dtype=torch.bool).fill_diagonal_(False).nonzero().T
         self.register_buffer("edge_index", edge, persistent=False)
 
     def _pool_segments(self, features: Tensor, evidence: EvidenceBatch) -> tuple:
-        b, t, e, d = features.shape
         length = int(evidence.segment_ids[evidence.frame_valid].max()) + 1
         weights = F.one_hot(evidence.segment_ids.clamp(0, length - 1), length).to(features.dtype)
         weights = weights * evidence.frame_valid[..., None]
         counts = weights.sum(1)
-        valid = counts > 0
         weights = weights / counts[:, None].clamp_min(1)
         context = torch.einsum("btl,bted->beld", weights, features)
         actions = torch.einsum("btl,bta->bla", weights, evidence.actions)
-        times = torch.einsum(
-            "btl,bt->bl", weights, evidence.timestamps - evidence.query_time[:, None]
-        )
-        return context, actions, times, valid
+        times = torch.einsum("btl,bt->bl", weights, evidence.timestamps - evidence.query_time[:, None])
+        return context, actions, times, counts > 0
 
-    def _read(
-        self, context: Tensor, valid: Tensor, queries: Tensor, bias: Tensor | None = None
-    ) -> Tensor:
+    def _read(self, context: Tensor, valid: Tensor, queries: Tensor, bias: Tensor | None = None) -> Tensor:
         b, e, length, d = context.shape
         k = queries.shape[1]
         chunks = []
@@ -460,14 +412,20 @@ class RCHPFN(nn.Module):
             ctx = context[:, start:end].reshape(b * count, length, d)
             ok = valid[:, None].expand(-1, count, -1).reshape(b * count, length)
             q = queries[:, :, start:end].permute(0, 2, 1, 3).reshape(b * count, k, d)
-            local_bias = (
-                None
-                if bias is None
-                else bias[:, :, start:end].permute(0, 2, 1, 3).reshape(b * count, k, length)
-            )
-            read = self.core(ctx, ok, q, local_bias)
-            chunks.append(read.reshape(b, count, k, d).permute(0, 2, 1, 3))
+            local_bias = None if bias is None else bias[:, :, start:end].permute(0, 2, 1, 3).reshape(b * count, k, length)
+            chunks.append(self.core(ctx, ok, q, local_bias).reshape(b, count, k, d).permute(0, 2, 1, 3))
         return torch.cat(chunks, 2)
+
+    def _read_recorder(self, relation: Tensor, tokens: Tensor, valid: Tensor) -> Tensor:
+        """Every relation attends to the frame's recorder tokens (plus a null token)."""
+        b, t, e, d = relation.shape
+        tokens = torch.cat([tokens, self.recorder_null[:, :, None].expand(b, t, -1, -1)], -2)
+        valid = torch.cat([valid, valid.new_ones(b, t, 1)], -1)
+        memory = tokens.reshape(b * t, -1, d)
+        read = self.recorder_attention(
+            relation.reshape(b * t, e, d), memory, memory, key_padding_mask=~valid.reshape(b * t, -1), need_weights=False
+        )[0]
+        return read.reshape(b, t, e, d)
 
     def forward(self, evidence: EvidenceBatch, future_actions: Tensor | None = None) -> ModelOutput:
         if not isinstance(evidence, EvidenceBatch):
@@ -478,150 +436,87 @@ class RCHPFN(nn.Module):
             if future_actions is not None:
                 future_actions = self.normalizer.scale("actions", future_actions)
         cfg, edge = self.cfg, self.edge_index
-        visual = self.visual(evidence)
-        anchors = self.anchor(evidence.anchor_poses.flatten(-2))
-        nodes = torch.cat([visual["slots"], anchors], 2)
+        visual = self.slot_encoder(evidence)
+        nodes = torch.cat([visual["slots"], self.anchor(evidence.anchor_poses.flatten(-2))], 2)
         b, t = nodes.shape[:2]
-        if evidence.recorder is not None and self.recorder is not None:
-            recorder_summary, recorder_tokens, recorder_valid = self.recorder(evidence.recorder)
-        else:
-            if evidence.recorder is not None:
-                raise ValueError("recorder evidence requires model.recorder_enabled=true")
-            recorder_summary = nodes.new_zeros(nodes.shape[0], nodes.shape[1], nodes.shape[-1])
-            recorder_tokens = nodes.new_zeros(nodes.shape[0], nodes.shape[1], 1, nodes.shape[-1])
-            recorder_valid = torch.zeros(
-                nodes.shape[0], nodes.shape[1], 1, dtype=torch.bool, device=nodes.device
-            )
-        # Recorder state informs every node before relation construction. This keeps
-        # motion/contact evidence available even when RGB is absent or occluded.
-        nodes = nodes + recorder_summary[:, :, None, :]
-        relative_times = evidence.timestamps - evidence.query_time[:, None]
         telemetry = torch.cat(
             [
                 evidence.actions,
                 evidence.robots,
                 evidence.observed_results * evidence.result_valid,
                 evidence.result_valid.float(),
-                time_features(relative_times),
+                time_features(evidence.timestamps - evidence.query_time[:, None]),
             ],
             -1,
         )
-        robot = self.robot(telemetry)
         task = self.task(evidence.task)
-        relation = self.relation(torch.cat([nodes[:, :, edge[0]], nodes[:, :, edge[1]]], -1))
         presence = F.pad(visual["presence"].sigmoid(), (0, 2), value=1)
-        association = visual["association"].softmax(-1)[..., :-1].diagonal(dim1=-2, dim2=-1)
-        association = F.pad(association, (0, 2), value=1)
+        association = F.pad(visual["association"].softmax(-1)[..., :-1].diagonal(dim1=-2, dim2=-1), (0, 2), value=1)
         anchor_flags = torch.zeros_like(presence)
         anchor_flags[..., cfg.slots :] = 1
         quality = torch.stack(
-            [
-                presence[..., edge[0]],
-                presence[..., edge[1]],
-                association[..., edge[0]],
-                association[..., edge[1]],
-                anchor_flags[..., edge[0]],
-                anchor_flags[..., edge[1]],
-            ],
+            [presence[..., edge[0]], presence[..., edge[1]], association[..., edge[0]],
+             association[..., edge[1]], anchor_flags[..., edge[0]], anchor_flags[..., edge[1]]],
             -1,
         )
-        relation = relation + self.relation_quality(quality)
-        relation = relation + robot[:, :, None] + task[:, None, None]
-        edges = edge.shape[1]
-        d = relation.shape[-1]
-        if self.recorder_attention is None or self.recorder_null is None:
-            recorder_read = relation.new_zeros(b, t, edges, d)
-        else:
-            recorder_tokens = torch.cat(
-                [recorder_tokens, self.recorder_null[:, :, None, :].expand(b, t, -1, -1)], -2
-            )
-            recorder_valid = torch.cat(
-                [recorder_valid, torch.ones(b, t, 1, dtype=torch.bool, device=nodes.device)], -1
-            )
-            relation_query = relation.reshape(b * t, edges, d)
-            recorder_memory = recorder_tokens.reshape(b * t, recorder_tokens.shape[2], d)
-            recorder_mask = ~recorder_valid.reshape(b * t, recorder_valid.shape[2])
-            recorder_read = self.recorder_attention(
-                relation_query,
-                recorder_memory,
-                recorder_memory,
-                key_padding_mask=recorder_mask,
-                need_weights=False,
-            )[0].reshape(b, t, edges, d)
-        relation = relation + recorder_read
+        recorder = evidence.recorder
+        if recorder is not None:
+            # Recorder state informs every node before relation construction, so contact
+            # evidence remains available when RGB is absent or occluded.
+            summary, tokens, token_valid = self.recorder(recorder, evidence.timestamps, evidence.frame_valid)
+            nodes = nodes + summary[:, :, None]
+        relation = self.relation(torch.cat([nodes[:, :, edge[0]], nodes[:, :, edge[1]]], -1))
+        relation = relation + self.relation_quality(quality) + self.robot(telemetry)[:, :, None] + task[:, None, None]
+        if recorder is not None:
+            relation = relation + self._read_recorder(relation, tokens, token_valid)
         for block in self.relation_blocks:
             relation = relation + block(self.relation_norm(relation))
         context, actions, times, valid = self._pool_segments(relation, evidence)
-        b, edges, _, d = context.shape
+        edges = context.shape[1]
         # Missing history is explicit; a learned prior token is shared by both passes.
         context = torch.cat([context, self.null_evidence[:, None].expand(b, edges, -1, -1)], 2)
-        valid = torch.cat([valid, torch.ones(b, 1, dtype=torch.bool, device=valid.device)], 1)
+        valid = torch.cat([valid, valid.new_ones(b, 1)], 1)
         actions = F.pad(actions, (0, 0, 0, 1))
         times = F.pad(times, (0, 1))
-        positions = torch.arange(evidence.frame_valid.shape[1], device=context.device)
+        positions = torch.arange(t, device=context.device)
         latest_index = positions[None].masked_fill(~evidence.frame_valid, -1).max(-1).values
-        latest_nodes = nodes[torch.arange(b, device=context.device), latest_index]
-        background = visual["background"][torch.arange(b, device=context.device), latest_index]
+        rows = torch.arange(b, device=context.device)
+        latest_nodes = nodes[rows, latest_index]
+        background = visual["background"][rows, latest_index]
         initial_query = self.query.expand(b, edges, -1) + task[:, None]
-        first_edges = self._read(context, valid, initial_query[:, None])
-        first = self.graph(
-            first_edges.expand(-1, cfg.modes, -1, -1), latest_nodes, background, edge
-        )
+        first = self.graph(self._read(context, valid, initial_query[:, None]).expand(-1, cfg.modes, -1, -1), latest_nodes, background, edge)
         read_bias = reconstruction_error = None
         final = first
         if cfg.rounds == 2:
-            hyp = torch.cat(
-                [first.node_features[:, :, edge[0]], first.node_features[:, :, edge[1]]], -1
-            )
+            hyp = torch.cat([first.node_features[:, :, edge[0]], first.node_features[:, :, edge[1]]], -1)
             pose_chart = F.pad(first.mean, (0, 0, 0, 2))
             explicit_state = torch.cat(
-                [
-                    pose_chart[:, :, edge[0]],
-                    pose_chart[:, :, edge[1]],
-                    first.change_logits.softmax(-1),
-                    first.weights[:, :, None, None].expand(-1, -1, edges, -1),
-                ],
+                [pose_chart[:, :, edge[0]], pose_chart[:, :, edge[1]], first.change_logits.softmax(-1),
+                 first.weights[:, :, None, None].expand(-1, -1, edges, -1)],
                 -1,
             )
-            hyp = hyp + self.hypothesis_state(explicit_state)
             delta, read_bias, reconstruction_error = self.conditioner(
-                hyp, context, actions, times, valid
+                hyp + self.hypothesis_state(explicit_state), context, actions, times, valid
             )
             if not cfg.condition_history:
                 delta, read_bias = torch.zeros_like(delta), torch.zeros_like(read_bias)
-            second_query = initial_query[:, None] + delta
-            second_edges = self._read(context, valid, second_query, read_bias)
-            final = self.graph(second_edges, latest_nodes, background, edge)
+            final = self.graph(self._read(context, valid, initial_query[:, None] + delta, read_bias), latest_nodes, background, edge)
         output = ModelOutput(
-            first,
-            final,
-            edge,
-            visual["masks"],
-            visual["presence"],
-            visual["association"],
-            visual["reconstruction"],
-            background,
-            read_bias,
-            reconstruction_error,
-            valid,
+            first=first,
+            final=final,
+            edge_index=edge,
+            presence_logits=visual["presence"],
+            association_logits=visual["association"],
+            background=background,
+            evidence_mask=valid,
+            read_bias=read_bias,
+            reconstruction_error=reconstruction_error,
+            slot_masks=visual["masks"],
+            reconstruction=visual["reconstruction"],
         )
         if future_actions is not None:
-            if (
-                future_actions.shape != (b, cfg.action_dim)
-                or not torch.isfinite(future_actions).all()
-            ):
+            if future_actions.shape != (b, cfg.action_dim) or not torch.isfinite(future_actions).all():
                 raise ValueError("future action shape/values are invalid")
             output.prediction = self.predictor(final, future_actions)
             output.first_prediction = self.predictor(first, future_actions)
         return output
-
-    @torch.no_grad()
-    def appearance_target(self, future_images: Tensor, camera_valid: Tensor) -> Tensor:
-        b, c, _, h, w = future_images.shape
-        patches, valid = self.visual.encode_images(
-            future_images[:, None],
-            torch.ones(b, 1, c, h, w, dtype=torch.bool, device=future_images.device),
-            camera_valid[:, None],
-        )
-        weighted = patches * valid[..., None]
-        return weighted.sum((1, 2, 3)) / valid.sum((1, 2, 3)).clamp_min(1)[:, None]

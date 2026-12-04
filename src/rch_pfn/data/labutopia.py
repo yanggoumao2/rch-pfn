@@ -1,10 +1,22 @@
-"""Import native LabUtopia insertion recorder JSON without discarding source fields."""
+"""Convert LabUtopia insertion runs (motion.json, outcome.json, optional calibrated RGB HDF5).
+
+Model inputs, by role (all in the initial robot-base frame):
+  proprioception  robots = joint positions (9) + velocities (9); actions = applied joint
+                  targets (9); anchors = base and hand poses (forward kinematics of the joints).
+  recorder        only the channels the input policy exposes (config.RECORDER_POLICY_CHANNELS):
+                  finger-tube contacts and controller phase (sim_force), tube pose and the
+                  480 Hz hand/tube trace (recorder_oracle). Deployable datasets carry none.
+  cameras         only when an official calibrated RGB recording is supplied.
+Not inputs: ``joint_targets`` (identical to ``applied_targets``, max |diff| 1.2e-7 on the v2.1
+P layer, 2026-12-04) and the other robot link poses (forward kinematics of the joints). The raw
+JSON is archived in every record, so nothing from the source is lost.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import replace
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -16,26 +28,16 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - exercised only without calibrated RGB support
     h5py = None  # type: ignore[assignment]
 
-from ..config import RECORDER_POLICIES, Config
+from ..config import RECORDER_POLICY_CHANNELS, Config
 from .dataset import (
-    LABUTOPIA_BACKEND,
-    MANIFEST_VERSION,
-    _episode_path,
-    _record_path,
-    make_manifest,
+    append_episode,
     validate_manifest,
+    write_episode,
     write_manifest,
 )
-from .format import (
-    RECORDER_FIELDS,
-    build_record_arrays,
-    safe_identifier,
-    stable_source_id,
-    validate_episode_arrays,
-    validate_recorder_arrays,
-    write_npz,
-)
+from .format import EpisodeArrays, stable_source_id
 
+BACKEND = "labutopia_recorder"
 PHASES = (
     "post_reset",
     "grasp_initialization",
@@ -49,6 +51,483 @@ PHASES = (
     "settle",
 )
 _PHASE_IDS = {name: index for index, name in enumerate(PHASES)}
+JOINTS = [f"panda_joint{i}" for i in range(1, 8)] + ["panda_finger_joint1", "panda_finger_joint2"]
+BODY_SUFFIXES = [f"/panda_link{index}" for index in range(9)] + [
+    "/panda_hand",
+    "/panda_leftfinger",
+    "/panda_rightfinger",
+    "/TubeReference",
+]
+BASE, HAND, TUBE = 0, 9, 12
+CONTACT_SIDES = ("left", "right")
+# Raw JSON leaves and their role for each policy; everything else is archive only.
+PROPRIOCEPTION_PATHS = {
+    "/frames/*/joint_positions",
+    "/frames/*/joint_velocities",
+    "/frames/*/applied_targets",
+}
+CHANNEL_PATHS = {
+    "contact": {
+        "/frames/*/grasp_contacts/*/force_world_n",
+        "/frames/*/grasp_contacts/*/normal_force_sum_n",
+        "/frames/*/grasp_contacts/*/points_world_m/*",
+        "/frames/*/grasp_contacts/*/normals_world/*",
+        "/frames/*/grasp_contacts/*/separations_m/*",
+        "/frames/*/grasp_contacts/*/count",
+    },
+    "phase": {"/frames/*/phase"},
+    "trace": {
+        "/actual_pose_samples_480hz/*/hand_position_world_m/*",
+        "/actual_pose_samples_480hz/*/hand_orientation_wxyz/*",
+        "/actual_pose_samples_480hz/*/tube_position_world_m/*",
+        "/actual_pose_samples_480hz/*/tube_orientation_wxyz/*",
+    },
+}
+
+
+def check_config(config: Config) -> None:
+    m = config.model
+    expected = {
+        "robot_dim": 2 * len(JOINTS),
+        "action_dim": len(JOINTS),
+        "recorder_body_count": 1,
+        "recorder_contact_pairs": len(CONTACT_SIDES),
+    }
+    wrong = {name: getattr(m, name) for name, value in expected.items() if getattr(m, name) != value}
+    if wrong:
+        raise ValueError(f"LabUtopia records need model {expected}; config has {wrong}")
+
+
+def _field_disposition(path: str, policy: str) -> str:
+    path = path.replace("/left/", "/*/").replace("/right/", "/*/")
+    if path in PROPRIOCEPTION_PATHS or path in {"/frames/*/positions", "/frames/*/orientations_wxyz"}:
+        # Body poses: base/hand feed the anchors; the tube pose is an oracle input and target.
+        return "model_input"
+    for channel, paths in CHANNEL_PATHS.items():
+        if path in paths:
+            return "model_input" if channel in RECORDER_POLICY_CHANNELS[policy] else "hidden_by_policy"
+    if path == "/frames/*/joint_targets":
+        return "duplicate_of_applied_targets"
+    if path.startswith(("/result/", "/success", "/experiment_success", "/checks")):
+        return "training_target_or_metadata"
+    return "archive_only"
+
+
+def _source_field_manifest(motion: dict, outcome: dict, policy: str, include_outcome: bool) -> list[dict[str, str]]:
+    sources = [("motion.json", motion)] + ([("outcome.json", outcome)] if include_outcome else [])
+    return [
+        {"source": name, "path": path, "disposition": _field_disposition(path, policy)}
+        for name, value in sources
+        for path in _json_field_paths(value)
+    ]
+
+
+def _rotation(quaternion_wxyz: np.ndarray) -> np.ndarray:
+    quaternion = np.asarray(quaternion_wxyz, dtype=np.float64)
+    norm = np.linalg.norm(quaternion, axis=-1, keepdims=True)
+    if np.any(norm < 1e-8):
+        raise ValueError("LabUtopia recorder contains a zero quaternion")
+    xyzw = (quaternion / norm)[..., [1, 2, 3, 0]]
+    return Rotation.from_quat(xyzw.reshape(-1, 4)).as_matrix().reshape(*xyzw.shape[:-1], 3, 3)
+
+
+def _wxyz(rotation: np.ndarray) -> np.ndarray:
+    return Rotation.from_matrix(rotation.reshape(-1, 3, 3)).as_quat().reshape(*rotation.shape[:-2], 4)[..., [3, 0, 1, 2]]
+
+
+class _BaseFrame:
+    """The robot base frame at the first evidence frame."""
+
+    def __init__(self, position: np.ndarray, quaternion_wxyz: np.ndarray):
+        self.position = np.asarray(position, dtype=np.float64)
+        self.inverse = _rotation(quaternion_wxyz).T
+
+    def points(self, world: np.ndarray) -> np.ndarray:
+        return (np.asarray(world, dtype=np.float64) - self.position) @ self.inverse.T
+
+    def vectors(self, world: np.ndarray) -> np.ndarray:
+        return np.asarray(world, dtype=np.float64) @ self.inverse.T
+
+    def rotations(self, quaternion_wxyz: np.ndarray) -> np.ndarray:
+        return self.inverse @ _rotation(quaternion_wxyz)
+
+
+def _frames(motion: dict) -> list[dict[str, Any]]:
+    frames = motion.get("frames")
+    if not isinstance(frames, list) or not frames or not all(isinstance(row, dict) for row in frames):
+        raise ValueError("motion.json must contain a nonempty frames array")
+    paths = [str(value) for value in motion.get("body_paths", [])]
+    suffixes = [next((suffix for suffix in BODY_SUFFIXES if path.endswith(suffix)), "") for path in paths]
+    if suffixes != BODY_SUFFIXES:
+        raise ValueError("body_paths must use the recorder's canonical 13-body identity order")
+    return frames
+
+
+def _contacts(rows: list[dict], frame: _BaseFrame, capacity: int) -> dict[str, np.ndarray]:
+    t, p = len(rows), len(CONTACT_SIDES)
+    out = {
+        "contact_force_base": np.zeros((t, p, 3), np.float32),
+        "contact_normal_force": np.zeros((t, p), np.float32),
+        "contact_count": np.zeros((t, p), np.int64),
+        "contact_valid": np.zeros((t, p), bool),
+        "contact_points_base": np.zeros((t, p, capacity, 3), np.float32),
+        "contact_normals_base": np.zeros((t, p, capacity, 3), np.float32),
+        "contact_separations": np.zeros((t, p, capacity), np.float32),
+        "contact_point_valid": np.zeros((t, p, capacity), bool),
+    }
+    for ti, row in enumerate(rows):
+        contacts = row.get("grasp_contacts")
+        if not isinstance(contacts, dict):
+            continue
+        for si, name in enumerate(CONTACT_SIDES):
+            side = contacts.get(name)
+            if not isinstance(side, dict):
+                continue
+            force = np.asarray(side.get("force_world_n", [0, 0, 0]), dtype=np.float64)
+            points = np.asarray(side.get("points_world_m", []), dtype=np.float64).reshape(-1, 3)
+            normals = np.asarray(side.get("normals_world", []), dtype=np.float64).reshape(-1, 3)
+            separations = np.asarray(side.get("separations_m", []), dtype=np.float64).reshape(-1)
+            count = int(side.get("count", len(points)))
+            if force.shape != (3,) or not 0 <= count <= capacity:
+                raise ValueError(f"invalid {name} contact force/count at frame {ti}")
+            if not len(points) == len(normals) == len(separations) == count:
+                raise ValueError(f"{name} contact point arrays disagree with count at frame {ti}")
+            if not all(np.isfinite(value).all() for value in (force, points, normals, separations)):
+                raise ValueError(f"non-finite {name} contact data at frame {ti}")
+            out["contact_force_base"][ti, si] = frame.vectors(force)
+            out["contact_normal_force"][ti, si] = float(side.get("normal_force_sum_n", 0.0))
+            out["contact_count"][ti, si] = count
+            out["contact_valid"][ti, si] = True
+            out["contact_points_base"][ti, si, :count] = frame.points(points)
+            out["contact_normals_base"][ti, si, :count] = frame.vectors(normals)
+            out["contact_separations"][ti, si, :count] = separations
+            out["contact_point_valid"][ti, si, :count] = True
+    return out
+
+
+def _trace(motion: dict, frame: _BaseFrame, capacity: int, last_time: float) -> dict[str, np.ndarray]:
+    rows = motion.get("actual_pose_samples_480hz", [])
+    if not rows:
+        return {}
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("actual_pose_samples_480hz must be an array of objects")
+    times = np.asarray([row["time_s"] for row in rows], dtype=np.float64)
+    if not np.isfinite(times).all() or np.any(np.diff(times) < 0):
+        raise ValueError("480 Hz trace times must be finite and chronological")
+    # Only samples available by the latest evidence frame are causal.
+    causal = np.flatnonzero(times <= last_time + 1e-6)
+    if not causal.size:
+        return {}
+    keep = causal[np.linspace(0, causal.size - 1, min(causal.size, capacity), dtype=np.int64)]
+    positions = np.asarray([[rows[i]["hand_position_world_m"], rows[i]["tube_position_world_m"]] for i in keep])
+    orientations = np.asarray([[rows[i]["hand_orientation_wxyz"], rows[i]["tube_orientation_wxyz"]] for i in keep])
+    return {
+        "trace_times": times[keep].astype(np.float32),
+        "trace_body_positions": frame.points(positions).astype(np.float32),
+        "trace_body_orientations_wxyz": _wxyz(frame.rotations(orientations)).astype(np.float32),
+        "trace_valid": np.ones(len(keep), bool),
+    }
+
+
+def _recorder(motion: dict, rows: list[dict], frame: _BaseFrame, config: Config, last_time: float) -> dict | None:
+    """Recorder arrays with every channel the policy hides zeroed and masked out."""
+    m = config.model
+    channels = RECORDER_POLICY_CHANNELS[m.recorder_policy]
+    if not channels:
+        return None
+    t = len(rows)
+    tube_position = frame.points([row["positions"][TUBE] for row in rows])
+    tube_rotation = frame.rotations(np.asarray([row["orientations_wxyz"][TUBE] for row in rows]))
+    recorder: dict[str, np.ndarray] = {
+        "body_positions": tube_position[:, None].astype(np.float32),
+        "body_orientations_wxyz": _wxyz(tube_rotation)[:, None].astype(np.float32),
+        "body_valid": np.ones((t, 1), bool),
+        **_contacts(rows, frame, m.recorder_contact_points),
+        "phase_ids": np.asarray([_phase_id(str(row.get("phase", ""))) for row in rows], np.int64),
+        "phase_valid": np.ones(t, bool),
+    }
+    if "trace" in channels:
+        recorder.update(_trace(motion, frame, m.recorder_trace_frames, last_time))
+    hidden = {
+        "body": ("body_positions", "body_orientations_wxyz", "body_valid"),
+        "contact": tuple(name for name in recorder if name.startswith("contact_")),
+        "phase": ("phase_ids", "phase_valid"),
+    }
+    for channel, names in hidden.items():
+        if channel not in channels:
+            for name in names:
+                recorder[name] = np.zeros_like(recorder[name])
+    return recorder
+
+
+def _phase_id(value: str) -> int:
+    if value not in _PHASE_IDS:
+        raise ValueError(f"unsupported LabUtopia phase {value!r}; add it to the fixed phase registry")
+    return _PHASE_IDS[value]
+
+
+def labutopia_episode(
+    motion_path: str | Path,
+    config: Config,
+    *,
+    system_id: str,
+    episode_id: str,
+    calibrated_rgb_path: str | Path | None = None,
+) -> tuple[EpisodeArrays, dict[str, Any]]:
+    """Convert one run into an episode; returns it with a short import report."""
+    check_config(config)
+    m = config.model
+    motion_path = Path(motion_path).resolve()
+    if motion_path.name not in {"motion.json", "partial-motion.json"}:
+        raise ValueError("motion_path must point to motion.json or partial-motion.json")
+    motion_bytes, motion = _json_bytes(motion_path)
+    outcome_path = motion_path.with_name("outcome.json")
+    outcome_bytes, outcome = (None, motion.get("result", {}))
+    if outcome_path.exists():
+        outcome_bytes, outcome = _json_bytes(outcome_path)
+    if not isinstance(outcome, dict):
+        outcome = {}
+    frames = _frames(motion)
+    rgb = _load_calibrated_rgb(calibrated_rgb_path, motion_bytes, outcome_bytes, motion, outcome) if calibrated_rgb_path else None
+    available = None if rgb is None else rgb["source_frame_indices"]
+    query_cutoff = None
+    if m.recorder_query_phase:
+        visible, cutoff_time = _query_cutoff_indices(frames, m.recorder_query_phase, m.recorder_query_fraction)
+        available = visible if available is None else np.intersect1d(np.asarray(available, np.int64), visible)
+        query_cutoff = {"phase": m.recorder_query_phase, "fraction": m.recorder_query_fraction,
+                        "time_s": cutoff_time, "last_visible_frame": int(available[-1])}
+    indices = _select_frames(frames, m.max_frames, available)
+    rows = [frames[int(index)] for index in indices]
+    count = len(rows)
+    times = np.asarray([row["time"] for row in rows], dtype=np.float64)
+    if not np.isfinite(times).all() or np.any(np.diff(times) < 0):
+        raise ValueError("motion frame times must be finite and chronological")
+    joints = {name: np.asarray([row[name] for row in rows], dtype=np.float64) for name in ("joint_positions", "joint_velocities", "applied_targets")}
+    if any(value.shape != (count, len(JOINTS)) or not np.isfinite(value).all() for value in joints.values()):
+        raise ValueError(f"every motion frame needs {len(JOINTS)} finite joint values")
+    frame = _BaseFrame(rows[0]["positions"][BASE], rows[0]["orientations_wxyz"][BASE])
+
+    cameras = None
+    if rgb is not None:
+        if len(rgb["camera_names"]) > m.max_cameras:
+            raise ValueError("calibrated RGB camera count exceeds model.max_cameras")
+        capture_rows = {int(source): row for row, source in enumerate(rgb["source_frame_indices"])}
+        image_rows = [capture_rows[int(index)] for index in indices]
+        # Evidence time is the measured camera clock when images exist.
+        times = np.asarray(rgb["timestamps"][image_rows], dtype=np.float64)
+        images = np.stack(
+            [_resize_rgb_frames(np.asarray(rgb["images"][name][image_rows], np.uint8), m.image_size).transpose(0, 3, 1, 2)
+             for name in rgb["camera_names"]],
+            axis=1,
+        )
+        c = len(rgb["camera_names"])
+        intrinsics = np.broadcast_to(rgb["intrinsics"][None], (count, c, 3, 3)).reshape(count, c, 9)
+        extrinsics = rgb["extrinsics"][:, image_rows].transpose(1, 0, 2, 3).reshape(count, c, 16)
+        cameras = {
+            "images": images,
+            "pixel_valid": np.ones((count, c, m.image_size, m.image_size), bool),
+            "camera_valid": np.ones((count, c), bool),
+            "calibration": np.concatenate([intrinsics, extrinsics], -1).astype(np.float32),
+        }
+
+    anchors = np.repeat(np.eye(4, dtype=np.float32)[None, None], count, 0).repeat(2, 1)
+    for slot, body in ((0, BASE), (1, HAND)):
+        anchors[:, slot, :3, :3] = frame.rotations(np.asarray([row["orientations_wxyz"][body] for row in rows]))
+        anchors[:, slot, :3, 3] = frame.points([row["positions"][body] for row in rows])
+    sensor = {
+        "frame_valid": np.ones(count, bool),
+        "timestamps": times.astype(np.float32),
+        "arrival_times": times.astype(np.float32),
+        "query_time": np.asarray(times[-1], np.float32),
+        "actions": joints["applied_targets"].astype(np.float32),
+        "robots": np.concatenate([joints["joint_positions"], joints["joint_velocities"]], -1).astype(np.float32),
+        "task": np.zeros(m.task_dim, np.float32),
+        "observed_results": np.zeros((count, m.outcome_dim), np.float32),
+        "result_valid": np.zeros((count, m.outcome_dim), bool),
+        "segment_ids": np.minimum(np.arange(count) * m.max_segments // count, m.max_segments - 1).astype(np.int64),
+        "anchor_poses": anchors,
+        "metric_valid": np.asarray(True),
+        "source_ids": np.asarray([stable_source_id(system_id, episode_id, int(index)) for index in indices], np.int64),
+        "reference_version": np.asarray(0, np.int64),
+    }
+
+    # The pose target is the end of the episode even when evidence stops at a query cutoff.
+    last = frames[-1]
+    final_rotvec = Rotation.from_matrix(frame.rotations(np.asarray(last["orientations_wxyz"][TUBE]))).as_rotvec()
+    final_position = frame.points(last["positions"][TUBE])
+    success = task_outcome_success(outcome) if m.recorder_success_label == "task_outcome" else outcome.get(
+        "experiment_success", outcome.get("task_success", outcome.get("success"))
+    )
+    success_valid = isinstance(success, bool)
+    targets = {
+        "poses": np.concatenate([final_position, final_rotvec]).astype(np.float32)[None],
+        "pose_valid": np.ones((1, 6), bool),
+        "entity_valid": np.ones(1, bool),
+        "change_times": np.zeros((1, 1), np.int64),
+        "change_valid": np.zeros((1, 1), bool),
+        "future_actions": np.zeros(m.action_dim, np.float32),
+        "future_response": np.zeros(m.robot_dim, np.float32),
+        "future_response_valid": np.zeros(m.robot_dim, bool),
+        "future_success": np.asarray(float(success) if success_valid else 0.0, np.float32),
+        "future_success_valid": np.asarray(success_valid),
+    }
+    recorder = _recorder(motion, rows, frame, config, float(times[-1]))
+    rgb_manifest = None
+    if rgb is not None:
+        rgb_manifest = {
+            "schema": "labutopia-calibrated-rgb-v2",
+            "basename": Path(rgb["path"]).name,
+            "sha256": rgb["sha256"],
+            "camera_names": rgb["camera_names"],
+            "capture_frame_count": int(len(rgb["timestamps"])),
+            "camera_to_source_timestamp_max_abs_error_s": float(np.max(np.abs(rgb["timestamps"] - rgb["source_timestamps"]))),
+        }
+    field_manifest = {
+        "schema": "labutopia-insertion-recorder-v2",
+        "policy": m.recorder_policy,
+        "coordinate_frame": "robot base at the first evidence frame",
+        "joint_order": JOINTS,
+        "anchor_bodies": ["panda_link0", "panda_hand"],
+        "recorder_bodies": ["TubeReference"],
+        "contact_pairs": ["left_finger->tube", "right_finger->tube"],
+        "selected_frame_indices": indices.tolist(),
+        "query_cutoff": query_cutoff,
+        "calibrated_rgb": rgb_manifest,
+        "all_source_fields": _source_field_manifest(motion, outcome, m.recorder_policy, outcome_bytes is not None),
+    }
+    archives = _source_archives(motion_path, motion_bytes, outcome_path if outcome_bytes else None, outcome_bytes, field_manifest)
+    if rgb_manifest is not None:
+        archives["rgb_record_manifest_json"] = np.asarray(json.dumps(rgb_manifest, sort_keys=True, ensure_ascii=False))
+    episode = EpisodeArrays(sensor=sensor, targets=targets, cameras=cameras, recorder=recorder, archives=archives)
+    report = {
+        "motion_sha256": hashlib.sha256(motion_bytes).hexdigest(),
+        "raw_frames": len(frames),
+        "model_frames": count,
+        "cameras": rgb["camera_names"] if rgb is not None else [],
+        "success": success if success_valid else None,
+    }
+    return episode, report
+
+
+def import_labutopia_episode(
+    motion_path: str | Path,
+    output_root: str | Path,
+    *,
+    config: Config,
+    system_id: str | None = None,
+    episode_id: str | None = None,
+    split: str = "train",
+    calibrated_rgb_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Append one run to a dataset (``rch-pfn import-labutopia``)."""
+    run = Path(motion_path).resolve().parent
+    system_id = system_id or run.name
+    episode_id = episode_id or run.name
+    episode, report = labutopia_episode(
+        motion_path, config, system_id=system_id, episode_id=episode_id, calibrated_rgb_path=calibrated_rgb_path
+    )
+    manifest = append_episode(
+        output_root, episode, config=config, backend=BACKEND, system_id=system_id, episode_id=episode_id, split=split
+    )
+    return {**report, "episode": f"{system_id}/{episode_id}", "manifest_episodes": len(manifest["episodes"])}
+
+
+# Protocol v2 split names -> dataset split names (the training loop reads train and val).
+PROTOCOL_SPLITS = {"train": "train", "validation": "val", "test-system": "test_system", "test-composition": "test_composition"}
+
+
+def physics_sanity(outcome: dict) -> str | None:
+    """Protocol v2 section 9 gate: a run with slip > 100 mm or penetration > 1 mm is invalid."""
+    slip = outcome.get("held_relative_slip_m")
+    penetration = (outcome.get("strict_geometry") or {}).get("max_raw_excess_m") or 0.0
+    if slip is None:
+        return "no held_relative_slip_m"
+    if slip > 0.1 or penetration > 0.001:
+        return f"slip {slip * 1000:.1f} mm, penetration {penetration * 1000:.1f} mm"
+    return None
+
+
+def _resolve_run(case_id: str, runs_dirs: list[Path]) -> Path | None:
+    """The run of ``case_id`` with an outcome; a later directory's resample takes precedence."""
+    run = None
+    for directory in runs_dirs:
+        candidates = sorted(directory.glob(f"{case_id}-rs*/episode")) or [directory / case_id / "episode"]
+        for candidate in candidates:
+            if (candidate / "outcome.json").exists():
+                run = candidate
+    return run
+
+
+def _import_run(task: tuple) -> dict[str, str]:
+    run, rgb, output_root, config, system_id, episode_id, split = task
+    episode, _ = labutopia_episode(run / "motion.json", config, system_id=system_id, episode_id=episode_id, calibrated_rgb_path=rgb)
+    return write_episode(output_root, episode, config=config, backend=BACKEND, system_id=system_id, episode_id=episode_id, split=split)
+
+
+def import_system_group_runs(
+    groups_dir: str | Path,
+    runs_dirs: list[str | Path],
+    output_root: str | Path,
+    *,
+    config: Config,
+    rgb_dirs: list[str | Path] = (),
+    workers: int = 1,
+) -> dict[str, Any]:
+    """Import the runs of a frozen system-group manifest (protocol v2) as one dataset.
+
+    ``runs_dirs`` hold ``<case_id>/episode/{motion,outcome}.json``; a later directory's
+    ``<case_id>-rs<N>`` resample replaces the original. Runs failing the physics-sanity gate
+    are left out and reported. ``rgb_dirs`` may supply ``<case_id>/episode_0000.h5`` renders.
+    Records are written first (``workers`` processes), the manifest once, then the dataset
+    is validated once.
+    """
+    check_config(config)
+    output_root = Path(output_root)
+    if (output_root / "manifest.json").exists():
+        raise FileExistsError(f"{output_root} already holds a dataset; import into a new directory")
+    raw = json.loads((Path(groups_dir) / "episodes.json").read_text(encoding="utf-8"))
+    episodes = raw["episodes"] if isinstance(raw, dict) else raw
+    report: dict[str, Any] = {"imported": [], "excluded": [], "missing": [], "resampled": []}
+    tasks = []
+    for spec in episodes:
+        case_id = spec["episode_id"].lower()
+        run = _resolve_run(case_id, [Path(d) for d in runs_dirs])
+        if run is None:
+            report["missing"].append(case_id)
+            continue
+        reason = physics_sanity(json.loads((run / "outcome.json").read_text(encoding="utf-8")))
+        if reason:
+            report["excluded"].append({"case": run.parent.name, "reason": reason})
+            continue
+        if run.parent.name != case_id:
+            report["resampled"].append(run.parent.name)
+        rgb = next((Path(d) / case_id / "episode_0000.h5" for d in rgb_dirs if (Path(d) / case_id / "episode_0000.h5").exists()), None)
+        split = PROTOCOL_SPLITS[spec["split"]]
+        tasks.append((run, rgb, output_root, config, spec["system_group_id"], spec["episode_id"].rsplit("-", 1)[-1], split))
+        report["imported"].append({"case": run.parent.name, "split": split, "cameras": rgb is not None})
+    if not tasks:
+        raise ValueError("no run passed the import")
+    if workers > 1:
+        with ProcessPoolExecutor(workers) as pool:
+            entries = list(pool.map(_import_run, tasks))
+    else:
+        entries = [_import_run(task) for task in tasks]
+    write_manifest(output_root, config, BACKEND, entries)
+    validate_manifest(output_root, config)
+    report["counts"] = {split: sum(item["split"] == split for item in report["imported"]) for split in PROTOCOL_SPLITS.values()}
+    (output_root / "import_report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def _json_bytes(path: Path) -> tuple[bytes, dict[str, Any]]:
+    payload = path.read_bytes()
+    try:
+        value = json.loads(payload)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"invalid LabUtopia JSON {path}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise ValueError(f"LabUtopia JSON root must be an object: {path}")
+    return payload, value
 
 
 def _json_field_paths(value: Any, path: str = "") -> list[str]:
@@ -78,106 +557,6 @@ def _is_numeric_tree(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _field_disposition(path: str) -> str:
-    path = path.replace("/left/", "/*/").replace("/right/", "/*/")
-    if path in {
-        "/frames/*/joint_positions",
-        "/frames/*/joint_velocities",
-        "/frames/*/joint_targets",
-        "/frames/*/applied_targets",
-    }:
-        return "model_input"
-    if path in {
-        "/frames/*/positions",
-        "/frames/*/orientations_wxyz",
-        "/frames/*/grasp_contacts/*/force_world_n",
-        "/frames/*/grasp_contacts/*/normal_force_sum_n",
-        "/frames/*/grasp_contacts/*/points_world_m/*",
-        "/frames/*/grasp_contacts/*/normals_world/*",
-        "/frames/*/grasp_contacts/*/separations_m/*",
-        "/frames/*/grasp_contacts/*/count",
-        "/actual_pose_samples_480hz/*/hand_position_world_m/*",
-        "/actual_pose_samples_480hz/*/hand_orientation_wxyz/*",
-        "/actual_pose_samples_480hz/*/tube_position_world_m/*",
-        "/actual_pose_samples_480hz/*/tube_orientation_wxyz/*",
-    }:
-        return "oracle_only_input"
-    if path.startswith("/result/") or path.startswith("/success") or path.startswith("/experiment_success"):
-        return "training_target_or_metadata"
-    return "archive_only"
-
-
-def _source_field_manifest(
-    motion: dict[str, Any],
-    outcome: dict[str, Any],
-    policy: str,
-    include_outcome: bool,
-) -> list[dict[str, str]]:
-    fields = [
-        {"source": "motion.json", "path": path, "disposition": _field_disposition(path)}
-        for path in _json_field_paths(motion)
-    ]
-    if include_outcome:
-        fields.extend(
-            {
-                "source": "outcome.json",
-                "path": path,
-                "disposition": _field_disposition(path),
-            }
-            for path in _json_field_paths(outcome)
-        )
-    for item in fields:
-        item["policy"] = policy
-    return fields
-
-
-def _json_bytes(path: Path) -> tuple[bytes, dict[str, Any]]:
-    payload = path.read_bytes()
-    try:
-        value = json.loads(payload)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError(f"invalid LabUtopia JSON {path}: {exc}") from exc
-    if not isinstance(value, dict):
-        raise ValueError(f"LabUtopia JSON root must be an object: {path}")
-    return payload, value
-
-
-def _rotation(quaternion_wxyz: np.ndarray) -> np.ndarray:
-    quaternion = np.asarray(quaternion_wxyz, dtype=np.float64)
-    norm = np.linalg.norm(quaternion, axis=-1, keepdims=True)
-    if np.any(norm < 1e-8):
-        raise ValueError("LabUtopia recorder contains a zero quaternion")
-    xyzw = (quaternion / norm)[..., [1, 2, 3, 0]]
-    flat_xyzw = xyzw.reshape(-1, 4)
-    return Rotation.from_quat(flat_xyzw).as_matrix().reshape(*xyzw.shape[:-1], 3, 3)
-
-
-def _phase_id(value: str) -> int:
-    if value not in _PHASE_IDS:
-        raise ValueError(
-            f"unsupported LabUtopia phase {value!r}; add it to the fixed phase registry"
-        )
-    return _PHASE_IDS[value]
-
-
-def _body_indices(body_paths: list[str], expected_count: int) -> tuple[int, int, int]:
-    if len(body_paths) != expected_count:
-        raise ValueError(f"motion.json body_paths must identify all {expected_count} recorded bodies")
-    expected_suffixes = [f"/panda_link{index}" for index in range(9)] + [
-        "/panda_hand",
-        "/panda_leftfinger",
-        "/panda_rightfinger",
-        "/TubeReference",
-    ]
-    actual_suffixes = [
-        next((suffix for suffix in expected_suffixes if path.endswith(suffix)), "")
-        for path in body_paths
-    ]
-    if actual_suffixes != expected_suffixes:
-        raise ValueError("body_paths must use the recorder's canonical 13-body identity order")
-    return 0, 9, 12
-
-
 def _select_frames(
     frames: list[dict[str, Any]], capacity: int, available_indices: np.ndarray | None = None
 ) -> np.ndarray:
@@ -204,185 +583,18 @@ def _select_frames(
         raise ValueError("RGB recorder did not capture every source phase boundary")
     if len(available) <= capacity:
         return available.copy()
-    mandatory = {int(available[0]), int(available[-1])} | phase_boundaries
+    mandatory = sorted({int(available[0]), int(available[-1])} | phase_boundaries)
     if len(mandatory) > capacity:
         raise ValueError("configured max_frames cannot retain every recorder phase boundary")
-    selected = set(mandatory)
-    while len(selected) < capacity:
-        ordered = sorted(selected)
-        candidate = max(
-            (int(index) for index in available if int(index) not in selected),
-            key=lambda index: min(abs(index - known) for known in ordered),
-        )
-        selected.add(candidate)
+    # Greedy farthest-point fill: repeatedly add the available frame farthest from every
+    # selected frame (the earliest one on ties).
+    distance = np.abs(available[:, None] - np.asarray(mandatory)[None, :]).min(1)
+    selected = list(mandatory)
+    for _ in range(capacity - len(mandatory)):
+        candidate = int(available[int(np.argmax(distance))])
+        selected.append(candidate)
+        distance = np.minimum(distance, np.abs(available - candidate))
     return np.asarray(sorted(selected), dtype=np.int64)
-
-
-def _frame_recorder(
-    motion: dict[str, Any],
-    config: Config,
-    policy: str,
-    available_indices: np.ndarray | None = None,
-) -> tuple[dict[str, np.ndarray], np.ndarray, list[str]]:
-    frames = motion.get("frames")
-    if not isinstance(frames, list) or not frames or not all(isinstance(row, dict) for row in frames):
-        raise ValueError("motion.json must contain a nonempty frames array")
-    indices = _select_frames(frames, config.model.max_frames, available_indices)
-    selected = [frames[int(index)] for index in indices]
-    times = np.asarray([row["time"] for row in selected], dtype=np.float64)
-    if not np.isfinite(times).all() or np.any(np.diff(times) < 0):
-        raise ValueError("motion frame times must be finite and chronological")
-
-    positions_world = np.asarray([row["positions"] for row in selected], dtype=np.float64)
-    orientations_world = np.asarray([row["orientations_wxyz"] for row in selected], dtype=np.float64)
-    joints = np.asarray([row["joint_positions"] for row in selected], dtype=np.float64)
-    velocities = np.asarray([row["joint_velocities"] for row in selected], dtype=np.float64)
-    joint_targets = np.asarray([row["joint_targets"] for row in selected], dtype=np.float64)
-    applied_targets = np.asarray([row["applied_targets"] for row in selected], dtype=np.float64)
-    body_count, joint_count = config.model.recorder_body_count, config.model.recorder_joint_count
-    body_paths = [str(value) for value in motion.get("body_paths", [])]
-    base_index, _, _ = _body_indices(body_paths, body_count)
-    if positions_world.shape != (len(selected), body_count, 3):
-        raise ValueError(f"expected {body_count} body positions per frame, got {positions_world.shape}")
-    if orientations_world.shape != (len(selected), body_count, 4):
-        raise ValueError(f"expected {body_count} body quaternions per frame, got {orientations_world.shape}")
-    if any(value.shape != (len(selected), joint_count) for value in (joints, velocities, joint_targets, applied_targets)):
-        raise ValueError(f"expected {joint_count} joints in every motion field")
-    if not all(np.isfinite(value).all() for value in (positions_world, orientations_world, joints, velocities, joint_targets, applied_targets)):
-        raise ValueError("motion frames contain non-finite values")
-
-    rotations_world = _rotation(orientations_world)
-    base_position = positions_world[0, base_index]
-    base_rotation = rotations_world[0, base_index]
-    base_inverse = base_rotation.T
-    positions_base = np.einsum("ij,tkj->tki", base_inverse, positions_world - base_position)
-    rotations_base = np.einsum("ij,tkjl->tkil", base_inverse, rotations_world)
-    orientations_base = Rotation.from_matrix(rotations_base.reshape(-1, 3, 3)).as_quat().reshape(
-        len(selected), body_count, 4
-    )[:, :, [3, 0, 1, 2]]
-    phases = [str(row.get("phase", "")) for row in selected]
-    if any(not phase for phase in phases):
-        raise ValueError("every motion frame must include a phase")
-    phase_ids_by_name = {phase: _phase_id(phase) for phase in set(phases)}
-    if len(phase_ids_by_name) != len(set(phase_ids_by_name.values())):
-        raise ValueError("phase hash collision; add the phase name to the fixed phase registry")
-    local_phase_ids = [phase_ids_by_name[phase] for phase in phases]
-
-    point_capacity = config.model.recorder_contact_points
-    contact_force = np.zeros((len(selected), 2, 3), dtype=np.float32)
-    normal_force = np.zeros((len(selected), 2), dtype=np.float32)
-    contact_count = np.zeros((len(selected), 2), dtype=np.int64)
-    contact_valid = np.zeros((len(selected), 2), dtype=bool)
-    points = np.zeros((len(selected), 2, point_capacity, 3), dtype=np.float32)
-    normals = np.zeros_like(points)
-    separations = np.zeros((len(selected), 2, point_capacity), dtype=np.float32)
-    point_valid = np.zeros((len(selected), 2, point_capacity), dtype=bool)
-    side_names = ("left", "right")
-    for ti, row in enumerate(selected):
-        contacts = row.get("grasp_contacts")
-        if not isinstance(contacts, dict):
-            continue
-        for side_index, side_name in enumerate(side_names):
-            side = contacts.get(side_name)
-            if not isinstance(side, dict):
-                continue
-            force = np.asarray(side.get("force_world_n", [0, 0, 0]), dtype=np.float64)
-            side_points = np.asarray(side.get("points_world_m", []), dtype=np.float64).reshape(-1, 3)
-            side_normals = np.asarray(side.get("normals_world", []), dtype=np.float64).reshape(-1, 3)
-            side_separations = np.asarray(side.get("separations_m", []), dtype=np.float64).reshape(-1)
-            count = int(side.get("count", len(side_points)))
-            if force.shape != (3,) or count < 0 or count > point_capacity:
-                raise ValueError(f"invalid {side_name} contact force/count at frame {ti}")
-            if not (len(side_points) == len(side_normals) == len(side_separations) == count):
-                raise ValueError(f"{side_name} contact point arrays disagree with count at frame {ti}")
-            if not all(np.isfinite(value).all() for value in (force, side_points, side_normals, side_separations)):
-                raise ValueError(f"non-finite {side_name} contact data at frame {ti}")
-            contact_force[ti, side_index] = base_inverse @ force
-            normal_force[ti, side_index] = float(side.get("normal_force_sum_n", 0.0))
-            contact_count[ti, side_index] = count
-            contact_valid[ti, side_index] = True
-            points[ti, side_index, :count] = (base_inverse @ (side_points - base_position).T).T
-            normals[ti, side_index, :count] = (base_inverse @ side_normals.T).T
-            separations[ti, side_index, :count] = side_separations
-            point_valid[ti, side_index, :count] = True
-
-    trace_rows = motion.get("actual_pose_samples_480hz", [])
-    trace_arrays: dict[str, np.ndarray] = {}
-    if trace_rows:
-        if not isinstance(trace_rows, list) or not all(isinstance(row, dict) for row in trace_rows):
-            raise ValueError("actual_pose_samples_480hz must be an array of objects")
-        trace_time_all = np.asarray([row["time_s"] for row in trace_rows], dtype=np.float64)
-        trace_position_world = np.asarray(
-            [[row["hand_position_world_m"], row["tube_position_world_m"]] for row in trace_rows],
-            dtype=np.float64,
-        )
-        trace_orientation_world = np.asarray(
-            [[row["hand_orientation_wxyz"], row["tube_orientation_wxyz"]] for row in trace_rows],
-            dtype=np.float64,
-        )
-        if not np.isfinite(trace_time_all).all() or np.any(np.diff(trace_time_all) < 0):
-            raise ValueError("480 Hz trace times must be finite and chronological")
-        trace_indices = np.linspace(
-            0, len(trace_rows) - 1,
-            min(len(trace_rows), config.model.recorder_trace_frames),
-            dtype=np.int64,
-        )
-        trace_time = trace_time_all[trace_indices]
-        trace_rot_world = _rotation(trace_orientation_world[trace_indices])
-        trace_position = np.einsum(
-            "ij,hkj->hki", base_inverse, trace_position_world[trace_indices] - base_position
-        )
-        trace_rot = np.einsum("ij,hkjl->hkil", base_inverse, trace_rot_world)
-        trace_orientation = Rotation.from_matrix(trace_rot.reshape(-1, 3, 3)).as_quat().reshape(
-            len(trace_indices), 2, 4
-        )[:, :, [3, 0, 1, 2]]
-        trace_arrays = {
-            "trace_times": trace_time.astype(np.float32),
-            "trace_body_positions": trace_position.astype(np.float32),
-            "trace_body_orientations_wxyz": trace_orientation.astype(np.float32),
-            "trace_valid": np.ones((len(trace_indices),), dtype=bool),
-        }
-
-    recorder = {
-        "body_positions": positions_base.astype(np.float32),
-        "body_orientations_wxyz": orientations_base.astype(np.float32),
-        "body_valid": np.ones((len(selected), body_count), dtype=bool),
-        "joint_positions": joints.astype(np.float32),
-        "joint_velocities": velocities.astype(np.float32),
-        "joint_targets": joint_targets.astype(np.float32),
-        "applied_targets": applied_targets.astype(np.float32),
-        "joint_valid": np.ones((len(selected), joint_count), dtype=bool),
-        "contact_force_base": contact_force,
-        "contact_normal_force": normal_force,
-        "contact_count": contact_count,
-        "contact_valid": contact_valid,
-        "contact_points_base": points,
-        "contact_normals_base": normals,
-        "contact_separations": separations,
-        "contact_point_valid": point_valid,
-        "phase_ids": np.asarray(local_phase_ids, dtype=np.int64),
-        "phase_valid": np.ones((len(selected),), dtype=bool),
-        "sample_time": times.astype(np.float32),
-        "sample_valid": np.ones((len(selected),), dtype=bool),
-        **trace_arrays,
-    }
-    if policy == "deployable":
-        # Body transforms and physics-solver contacts are simulator state. Keep them
-        # in raw archives and targets, but do not expose them as deployable inputs.
-        recorder["body_valid"][:, :] = False
-        recorder["contact_valid"][:, :] = False
-        recorder["contact_point_valid"][:, :] = False
-        recorder["phase_valid"][:] = False
-        if "trace_valid" in recorder:
-            recorder["trace_valid"][:] = False
-    elif policy == "sim_force":
-        # Keep finger contacts, robot link poses and controller phase. Hide the tube pose and the
-        # hand/tube trace: the success label is the tube's slip relative to the hand.
-        _, _, tube_index = _body_indices(body_paths, body_count)
-        recorder["body_valid"][:, tube_index] = False
-        if "trace_valid" in recorder:
-            recorder["trace_valid"][:] = False
-    return recorder, indices, body_paths
 
 
 TASK_OUTCOME_CHECKS = ("insertion_depth", "tube_axis_alignment", "final_translation_settled", "final_rotation_settled")
@@ -675,318 +887,3 @@ def _source_archives(motion_path: Path, motion_bytes: bytes, outcome_path: Path 
         json.dumps(archive_manifest, sort_keys=True, ensure_ascii=False)
     )
     return archives
-
-
-def import_labutopia_episode(
-    motion_path: str | Path,
-    output_root: str | Path,
-    *,
-    config: Config,
-    system_id: str | None = None,
-    episode_id: str | None = None,
-    split: str = "train",
-    policy: str = "deployable",
-    calibrated_rgb_path: str | Path | None = None,
-) -> dict[str, Any]:
-    """Convert LabUtopia JSON and an optional official RGB recorder episode."""
-    motion_path = Path(motion_path).resolve()
-    if motion_path.name not in {"motion.json", "partial-motion.json"}:
-        raise ValueError("motion_path must point to motion.json or partial-motion.json")
-    motion_bytes, motion = _json_bytes(motion_path)
-    outcome_path = motion_path.with_name("outcome.json")
-    outcome_bytes = None
-    outcome: dict[str, Any] = motion.get("result", {})
-    if outcome_path.exists():
-        outcome_bytes, outcome = _json_bytes(outcome_path)
-    if not isinstance(outcome, dict):
-        outcome = {}
-    if policy not in RECORDER_POLICIES:
-        raise ValueError(f"policy must be one of {sorted(RECORDER_POLICIES)}")
-    effective_config = replace(
-        config,
-        model=replace(config.model, recorder_enabled=True, recorder_policy=policy),
-    )
-    effective_config.validate()
-    calibrated_rgb = None
-    available_indices = None
-    if calibrated_rgb_path is not None:
-        calibrated_rgb = _load_calibrated_rgb(
-            calibrated_rgb_path, motion_bytes, outcome_bytes, motion, outcome
-        )
-        if len(calibrated_rgb["camera_names"]) > effective_config.model.max_cameras:
-            raise ValueError("calibrated RGB camera count exceeds model.max_cameras")
-        available_indices = calibrated_rgb["source_frame_indices"]
-    query_cutoff = None
-    if effective_config.model.recorder_query_phase:
-        if not isinstance(motion.get("frames"), list) or not motion["frames"]:
-            raise ValueError("motion.json must contain a nonempty frames array")
-        visible, cutoff_time = _query_cutoff_indices(
-            motion["frames"],
-            effective_config.model.recorder_query_phase,
-            effective_config.model.recorder_query_fraction,
-        )
-        if available_indices is not None:
-            visible = np.intersect1d(np.asarray(available_indices, dtype=np.int64), visible)
-        available_indices = visible
-        query_cutoff = {
-            "phase": effective_config.model.recorder_query_phase,
-            "fraction": effective_config.model.recorder_query_fraction,
-            "time_s": cutoff_time,
-            "last_visible_frame": int(visible[-1]),
-        }
-    recorder, frame_indices, body_paths = _frame_recorder(
-        motion, effective_config, policy, available_indices
-    )
-    base_index, hand_index, tube_index = _body_indices(
-        body_paths, effective_config.model.recorder_body_count
-    )
-    frames = motion["frames"]
-    selected = [frames[int(index)] for index in frame_indices]
-    times = np.asarray([row["time"] for row in selected], dtype=np.float32)
-    count = len(selected)
-    cfg = effective_config.model
-    if cfg.max_cameras < 1:
-        raise ValueError("at least one configured camera slot is required")
-    if calibrated_rgb is None:
-        camera_count, size = 1, cfg.image_size
-        images = np.zeros((count, camera_count, 3, size, size), dtype=np.uint8)
-        pixel_valid = np.zeros((count, camera_count, size, size), dtype=bool)
-        camera_valid = np.zeros((count, camera_count), dtype=bool)
-        calibration = np.zeros((count, camera_count, 25), dtype=np.float32)
-        rgb_record_manifest = None
-    else:
-        camera_names = calibrated_rgb["camera_names"]
-        camera_count = len(camera_names)
-        size = cfg.image_size
-        capture_rows = {
-            int(source_index): row
-            for row, source_index in enumerate(calibrated_rgb["source_frame_indices"])
-        }
-        image_rows = [capture_rows[int(source_index)] for source_index in frame_indices]
-        times = np.asarray(calibrated_rgb["timestamps"][image_rows], dtype=np.float32)
-        recorder["sample_time"] = times.copy()
-        images = np.stack(
-            [
-                _resize_rgb_frames(
-                    np.asarray(calibrated_rgb["images"][name][image_rows], dtype=np.uint8),
-                    size,
-                ).transpose(0, 3, 1, 2)
-                for name in camera_names
-            ],
-            axis=1,
-        )
-        if images.shape != (count, camera_count, 3, size, size):
-            raise ValueError(f"calibrated RGB resize produced an invalid shape: {images.shape}")
-        pixel_valid = np.ones((count, camera_count, size, size), dtype=bool)
-        camera_valid = np.ones((count, camera_count), dtype=bool)
-        intrinsic_flat = np.broadcast_to(
-            calibrated_rgb["intrinsics"][None, :, :, :],
-            (count, camera_count, 3, 3),
-        ).reshape(count, camera_count, 9)
-        extrinsic_flat = calibrated_rgb["extrinsics"][:, image_rows].transpose(1, 0, 2, 3).reshape(
-            count, camera_count, 16
-        )
-        calibration = np.concatenate([intrinsic_flat, extrinsic_flat], axis=-1).astype(np.float32)
-        rgb_record_manifest = {
-            "schema": "labutopia-calibrated-rgb-v2",
-            "basename": Path(calibrated_rgb["path"]).name,
-            "sha256": calibrated_rgb["sha256"],
-            "camera_names": camera_names,
-            "capture_frame_count": int(len(calibrated_rgb["timestamps"])),
-            "selected_source_frame_indices": [int(index) for index in frame_indices],
-            "selected_source_timestamps_s": calibrated_rgb["source_timestamps"][image_rows].tolist(),
-            "camera_timestamp_max_abs_error_s": float(
-                np.max(np.abs(calibrated_rgb["camera_timestamps"] - calibrated_rgb["timestamps"][None, :]))
-            ),
-            "camera_to_source_timestamp_max_abs_error_s": float(
-                np.max(np.abs(calibrated_rgb["timestamps"] - calibrated_rgb["source_timestamps"]))
-            ),
-        }
-    if policy == "recorder_oracle" and "trace_valid" in recorder:
-        # The official camera clock is measured independently from the source
-        # motion clock. Keep only privileged trace samples that are causal with
-        # respect to the latest measured evidence timestamp.
-        trace_times = np.asarray(recorder["trace_times"], dtype=np.float64)
-        recorder["trace_valid"] &= trace_times <= float(times[-1]) + 1e-6
-    joint_positions = recorder["joint_positions"]
-    joint_velocities = recorder["joint_velocities"]
-    applied_targets = recorder["applied_targets"]
-    sensor = {
-        "images": images,
-        "pixel_valid": pixel_valid,
-        "frame_valid": np.ones((count,), dtype=bool),
-        "camera_valid": camera_valid,
-        "timestamps": times,
-        "arrival_times": times.copy(),
-        "query_time": np.asarray(times[-1], dtype=np.float32),
-        "actions": np.zeros((count, cfg.action_dim), dtype=np.float32),
-        "robots": np.zeros((count, cfg.robot_dim), dtype=np.float32),
-        "calibration": calibration,
-        "task": np.zeros((cfg.task_dim,), dtype=np.float32),
-        "observed_results": np.zeros((count, cfg.outcome_dim), dtype=np.float32),
-        "result_valid": np.zeros((count, cfg.outcome_dim), dtype=bool),
-        "segment_ids": np.minimum(np.arange(count) * cfg.max_segments // count, cfg.max_segments - 1).astype(np.int64),
-        "anchor_poses": np.repeat(np.eye(4, dtype=np.float32)[None, None], count, axis=0).repeat(2, axis=1),
-        "metric_valid": np.asarray(True, dtype=bool),
-        "source_ids": np.asarray(
-            [stable_source_id(system_id or motion_path.parent.name, episode_id or motion_path.parent.name, int(index)) for index in frame_indices],
-            dtype=np.int64,
-        ),
-        "reference_version": np.asarray(0, dtype=np.int64),
-    }
-    action_width = min(cfg.action_dim, cfg.recorder_joint_count)
-    sensor["actions"][:, :action_width] = applied_targets[:, :action_width]
-    if cfg.robot_dim >= 2 * cfg.recorder_joint_count:
-        sensor["robots"][:, : cfg.recorder_joint_count] = joint_positions
-        sensor["robots"][:, cfg.recorder_joint_count : 2 * cfg.recorder_joint_count] = joint_velocities
-    else:
-        sensor["robots"][:, :] = np.concatenate([joint_positions, joint_velocities], axis=-1)[:, : cfg.robot_dim]
-    if policy in {"recorder_oracle", "sim_force"}:
-        # Base and hand are robot bodies, so sim_force may anchor on them too.
-        base_orientations = recorder["body_orientations_wxyz"]
-        base_positions = recorder["body_positions"]
-        for index in range(count):
-            for anchor_index, body_index in ((0, base_index), (1, hand_index)):
-                quaternion = base_orientations[index, body_index]
-                rotation = _rotation(quaternion)
-                sensor["anchor_poses"][index, anchor_index, :3, :3] = rotation
-                sensor["anchor_poses"][index, anchor_index, :3, 3] = base_positions[index, body_index]
-
-    if query_cutoff is None:
-        final_pose = recorder["body_positions"][-1, tube_index]
-        final_rotation = _rotation(recorder["body_orientations_wxyz"][-1, tube_index])
-    else:
-        # Evidence stops at the query, but the pose target is still the end of the episode,
-        # expressed in the same initial-base frame as the evidence.
-        first, last = frames[int(frame_indices[0])], frames[-1]
-        base_position = np.asarray(first["positions"][base_index], dtype=np.float64)
-        base_inverse = _rotation(np.asarray(first["orientations_wxyz"][base_index], dtype=np.float64)).T
-        final_pose = base_inverse @ (np.asarray(last["positions"][tube_index], dtype=np.float64) - base_position)
-        final_rotation = base_inverse @ _rotation(np.asarray(last["orientations_wxyz"][tube_index], dtype=np.float64))
-    final_rotvec = Rotation.from_matrix(final_rotation).as_rotvec().astype(np.float32)
-    if cfg.recorder_success_label == "task_outcome":
-        success_value = task_outcome_success(outcome)
-    else:
-        success_value = outcome.get("experiment_success", outcome.get("task_success", outcome.get("success")))
-    success_valid = isinstance(success_value, bool)
-    targets = {
-        "poses": np.concatenate([final_pose.astype(np.float32), final_rotvec])[None],
-        "pose_valid": np.ones((1, 6), dtype=bool),
-        "instance_masks": np.zeros((count, 1, size, size), dtype=bool),
-        "entity_valid": np.ones((1,), dtype=bool),
-        "visibility": np.zeros((count, 1), dtype=np.float32),
-        "change_times": np.zeros((1, 1), dtype=np.int64),
-        "change_valid": np.zeros((1, 1), dtype=bool),
-        "future_actions": np.zeros((cfg.action_dim,), dtype=np.float32),
-        "future_response": np.zeros((cfg.robot_dim,), dtype=np.float32),
-        "future_response_valid": np.zeros((cfg.robot_dim,), dtype=bool),
-        "future_image": np.zeros((camera_count, 3, size, size), dtype=np.uint8),
-        "future_image_valid": np.zeros((camera_count,), dtype=bool),
-        "future_success": np.asarray(float(bool(success_value)) if success_valid else 0.0, dtype=np.float32),
-        "future_success_valid": np.asarray(success_valid, dtype=bool),
-    }
-    field_manifest = {
-        "schema": "labutopia-insertion-recorder-v1",
-        "policy": policy,
-        "body_paths": body_paths,
-        "normalized_coordinate_frame": "initial_robot_base",
-        "joint_order": [f"panda_joint{i}" for i in range(1, 8)] + ["panda_finger_joint1", "panda_finger_joint2"],
-        "contact_pairs": ["left_finger->tube", "right_finger->tube"],
-        "selected_frame_indices": frame_indices.tolist(),
-        "query_cutoff": query_cutoff,
-        "sim_force_hidden": ["TubeReference body pose", "actual_pose_samples_480hz hand/tube trace"]
-        if policy == "sim_force" else None,
-        "raw_frames": len(frames),
-        "model_frames": count,
-        "raw_trace_samples": len(motion.get("actual_pose_samples_480hz", [])),
-        "model_trace_samples": len(recorder.get("trace_times", [])),
-        "calibrated_rgb": rgb_record_manifest,
-        "all_source_fields": _source_field_manifest(
-            motion, outcome, policy, outcome_bytes is not None
-        ),
-        "all_fields_preserved": True,
-        "field_disposition": {
-            "model_input": ["frames[].joint_positions", "frames[].joint_velocities", "frames[].joint_targets", "frames[].applied_targets"],
-            "oracle_only_input": ["frames[].positions", "frames[].orientations_wxyz", "frames[].grasp_contacts", "actual_pose_samples_480hz[]"],
-            "training_target": ["final tube pose", f"success label: {cfg.recorder_success_label}"],
-            "archive_only": ["all unprojected/unknown JSON leaves, 480 Hz source trace, geometry audits, run configuration, source hashes"],
-            "raw_source_preserved": True,
-        },
-    }
-    archives = _source_archives(
-        motion_path,
-        motion_bytes,
-        outcome_path if outcome_bytes is not None else None,
-        outcome_bytes,
-        field_manifest,
-    )
-    if rgb_record_manifest is not None:
-        archives["rgb_record_manifest_json"] = np.asarray(
-            json.dumps(rgb_record_manifest, sort_keys=True, ensure_ascii=False)
-        )
-    validate_episode_arrays(sensor, targets, effective_config, recorder=recorder)
-    validate_recorder_arrays(recorder, effective_config)
-
-    resolved_system = safe_identifier(system_id or motion_path.parent.name, "system_id")
-    resolved_episode = safe_identifier(episode_id or motion_path.parent.name, "episode_id")
-    root = Path(output_root)
-    manifest_path = root / "manifest.json"
-    if manifest_path.exists():
-        manifest = validate_manifest(root, effective_config)
-        if manifest["backend"] != LABUTOPIA_BACKEND:
-            raise ValueError("cannot mix LabUtopia records with another dataset backend")
-        if manifest["config"] != effective_config.to_dict():
-            raise ValueError("LabUtopia import config differs from the existing dataset")
-        groups = {key: list(value) for key, value in manifest["system_splits"].items()}
-        episodes = list(manifest["episodes"])
-    else:
-        groups = {key: [] for key in ("train", "val", "test")}
-        episodes = []
-    if any(item["system_id"] == resolved_system and item["episode_id"] == resolved_episode for item in episodes):
-        raise FileExistsError(f"episode already imported: {resolved_system}/{resolved_episode}")
-    assigned = next((name for name, values in groups.items() if resolved_system in values), None)
-    if assigned is not None and assigned != split:
-        raise ValueError("a system cannot be assigned to more than one split")
-    if assigned is None:
-        groups[split].append(resolved_system)
-        groups[split].sort()
-    relative = _episode_path(resolved_system, resolved_episode)
-    destination = _record_path(root, relative)
-    if destination.exists():
-        raise FileExistsError(f"refusing to overwrite existing episode file: {relative}")
-    arrays = build_record_arrays(
-        sensor,
-        targets,
-        system_id=resolved_system,
-        episode_id=resolved_episode,
-        split=split,
-        backend=LABUTOPIA_BACKEND,
-        recorder=recorder,
-        archives=archives,
-    )
-    digest = write_npz(destination, arrays)
-    episodes.append({"path": relative, "split": split, "system_id": resolved_system, "episode_id": resolved_episode, "sha256": digest})
-    episodes.sort(key=lambda item: (item["system_id"], item["episode_id"]))
-    manifest = make_manifest(effective_config, backend=LABUTOPIA_BACKEND, system_splits=groups, episodes=episodes)
-    manifest["schema_version"] = MANIFEST_VERSION
-    write_manifest(root, manifest)
-    validated = validate_manifest(root, effective_config)
-    return {
-        "backend": LABUTOPIA_BACKEND,
-        "policy": policy,
-        "episode": relative,
-        "raw_motion_sha256": hashlib.sha256(motion_bytes).hexdigest(),
-        "raw_outcome_sha256": hashlib.sha256(outcome_bytes).hexdigest() if outcome_bytes is not None else None,
-        "raw_frame_count": len(frames),
-        "model_frame_count": count,
-        "raw_trace_count": len(motion.get("actual_pose_samples_480hz", [])),
-        "model_trace_count": len(recorder.get("trace_times", [])),
-        "recorder_fields": [f"recorder__{name}" for name in RECORDER_FIELDS if name in recorder],
-        "archive_fields": [f"archive__{name}" for name in archives],
-        "manifest_episodes": len(validated["episodes"]),
-        "camera_names": calibrated_rgb["camera_names"] if calibrated_rgb is not None else [],
-        "rgb_capture_frame_count": (
-            int(len(calibrated_rgb["timestamps"])) if calibrated_rgb is not None else 0
-        ),
-        "rgb_hdf5_sha256": calibrated_rgb["sha256"] if calibrated_rgb is not None else None,
-    }

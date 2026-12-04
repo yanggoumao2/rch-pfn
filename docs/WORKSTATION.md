@@ -82,7 +82,7 @@ bash scripts/run_labutopia_pose_replay.sh
 
 The recorder deliberately stores the measured Isaac Sim camera timestamp as the
 canonical sample time and preserves source motion timestamps and frame indices as
-provenance. After capture, import the generated episode using both policies:
+provenance. After capture, import the episode with its render:
 
 ```bash
 cd /home/yxy/data/projects/rch-pfn
@@ -91,16 +91,13 @@ H5=data/official-recorder-close-candidate05-45/dataset/episode_0000.h5
 rch-pfn import-labutopia \
   --motion /home/yxy/data/projects/labutopia-20261021/artifacts/nominal-contact-fix-20261023/nominal-candidate05-01/episode/motion.json \
   --calibrated-rgb "$H5" \
-  --config configs/labutopia_deployable.yaml \
-  --policy deployable \
-  --output data/verify-official-recorder-deployable
-rch-pfn validate-data --data data/verify-official-recorder-deployable
+  --config configs/labutopia/sim_force_insert50_cameras.yaml \
+  --output data/verify-official-recorder
+rch-pfn validate-data --data data/verify-official-recorder
 ```
 
-Repeat the last two commands with `configs/labutopia_oracle.yaml`, policy
-`recorder_oracle`, and output `data/verify-official-recorder-oracle` for the
-simulator-state ablation. Do not call a single successful import a model or task
-performance result.
+For a whole protocol-v2 layer use `rch-pfn import-system-groups` (see DATASET.md).
+Do not call a successful import a model or task performance result.
 
 `runs/` and `data/` live on the workstation data disk and are excluded from Git. A
 Windows copy may be used for editing or source delivery, but is not the runtime owner.

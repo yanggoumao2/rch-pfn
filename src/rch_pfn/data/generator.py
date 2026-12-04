@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import colorsys
-import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,20 +12,10 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from ..config import Config
-from .dataset import (
-    SYNTHETIC_BACKEND,
-    make_manifest,
-    validate_manifest,
-    write_manifest,
-)
-from .format import (
-    build_record_arrays,
-    safe_identifier,
-    stable_seed,
-    stable_source_id,
-    validate_episode_arrays,
-    write_npz,
-)
+from .dataset import validate_manifest, write_episode, write_manifest
+from .format import EpisodeArrays, safe_identifier, stable_seed, stable_source_id
+
+BACKEND = "procedural_rgb_kinematic"
 
 
 @dataclass(frozen=True)
@@ -35,25 +24,6 @@ class _Mechanism:
     coupling_gain: float
     phase: float
     drift_rate: float
-
-
-def _validate_generator_config(config: Config) -> None:
-    config.validate()
-    p = config.prior
-    numeric = (
-        p.dt,
-        p.position_range,
-        p.rotation_range,
-        p.noise_std,
-        p.change_probability,
-        p.occlusion_probability,
-    )
-    if not all(math.isfinite(value) for value in numeric):
-        raise ValueError("prior parameters must be finite")
-    if p.dt <= 0 or p.position_range <= 0 or p.rotation_range < 0 or p.noise_std < 0:
-        raise ValueError("prior time, workspace, rotation, and noise ranges are invalid")
-    if not 0 <= p.change_probability <= 1 or not 0 <= p.occlusion_probability <= 1:
-        raise ValueError("prior probabilities must be in [0,1]")
 
 
 def _mechanism(seed: int) -> _Mechanism:
@@ -321,11 +291,10 @@ def _episode_data(
     *,
     system_id: str,
     episode_id: str,
-    split: str,
     episode_seed: int,
     mechanism: _Mechanism,
     background: np.ndarray,
-) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+) -> EpisodeArrays:
     p, m = config.prior, config.model
     rng = np.random.default_rng(episode_seed)
     count = int(rng.integers(p.min_objects, p.max_objects + 1))
@@ -517,16 +486,12 @@ def _episode_data(
     )
 
     sensor = {
-        "images": images.astype(np.uint8),
-        "pixel_valid": np.ones((observed_count, 1, size, size), dtype=bool),
         "frame_valid": np.ones((observed_count,), dtype=bool),
-        "camera_valid": np.ones((observed_count, 1), dtype=bool),
         "timestamps": timestamps,
         "arrival_times": arrival_times,
         "query_time": np.asarray(query_time, dtype=np.float32),
         "actions": actions,
         "robots": robots,
-        "calibration": np.broadcast_to(calibration, (observed_count, 25)).copy()[:, None],
         "task": task,
         "observed_results": observed_results,
         "result_valid": result_valid,
@@ -536,26 +501,33 @@ def _episode_data(
         "source_ids": source_ids,
         "reference_version": np.asarray(0, dtype=np.int64),
     }
+    cameras = {
+        "images": images.astype(np.uint8),
+        "pixel_valid": np.ones((observed_count, 1, size, size), dtype=bool),
+        "camera_valid": np.ones((observed_count, 1), dtype=bool),
+        "calibration": np.broadcast_to(calibration, (observed_count, 25)).copy()[:, None],
+    }
     targets = {
         "poses": poses,
         "pose_valid": pose_valid,
-        "instance_masks": masks,
         "entity_valid": entity_valid,
-        "visibility": visibility,
         "change_times": change_times,
         "change_valid": change_valid,
         "future_actions": commands[last_capture].copy(),
         "future_response": future_response,
         "future_response_valid": future_response_valid,
-        "future_image": rendered[last_capture + 1][0].transpose(2, 0, 1)[None].astype(np.uint8),
-        "future_image_valid": np.ones((1,), dtype=bool),
         "future_success": np.asarray(float(future_success), dtype=np.float32),
         "future_success_valid": np.asarray(True, dtype=bool),
+    }
+    camera_targets = {
+        "instance_masks": masks,
+        "visibility": visibility,
+        "future_image": rendered[last_capture + 1][0].transpose(2, 0, 1)[None].astype(np.uint8),
+        "future_image_valid": np.ones((1,), dtype=bool),
         "image_points": image_points,
         "image_points_valid": image_points_valid,
     }
-    validate_episode_arrays(sensor, targets, config)
-    return sensor, targets
+    return EpisodeArrays(sensor=sensor, targets=targets, cameras=cameras, camera_targets=camera_targets)
 
 
 def _split_systems(system_ids: list[str], config: Config) -> dict[str, list[str]]:
@@ -575,67 +547,34 @@ def _split_systems(system_ids: list[str], config: Config) -> dict[str, list[str]
 
 
 def generate_dataset(config: Config, output: str | Path) -> dict[str, Any]:
-    """Write a deterministic procedural RGB kinematic dataset and validate its manifest."""
-    _validate_generator_config(config)
+    """Write a deterministic procedural RGB kinematic dataset into a new directory."""
+    config.validate()
     root = Path(output)
-    if root.exists() and not root.is_dir():
-        raise NotADirectoryError(root)
-    root.mkdir(parents=True, exist_ok=True)
-    manifest_path = root / "manifest.json"
-    if manifest_path.exists():
-        try:
-            existing = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ValueError("refusing to overwrite an unreadable dataset manifest") from exc
-        if existing.get("backend") != SYNTHETIC_BACKEND:
-            raise ValueError("refusing to overwrite a dataset with a different backend")
-
+    if (root / "manifest.json").exists():
+        raise FileExistsError(f"{root} already holds a dataset; generate into a new directory")
     system_ids = [f"system-{index:06d}" for index in range(config.prior.systems)]
-    system_splits = _split_systems(system_ids, config)
     split_by_system = {
-        system_id: split for split, members in system_splits.items() for system_id in members
+        system_id: split for split, members in _split_systems(system_ids, config).items() for system_id in members
     }
-    episodes: list[dict[str, Any]] = []
+    entries = []
     for system_id in system_ids:
-        mechanism_seed = stable_seed("system-mechanism", config.train.seed, system_id)
-        mechanism = _mechanism(mechanism_seed)
-        background = _background(
-            config.model.image_size, stable_seed("system-background", config.train.seed, system_id)
-        )
+        mechanism = _mechanism(stable_seed("system-mechanism", config.train.seed, system_id))
+        background = _background(config.model.image_size, stable_seed("system-background", config.train.seed, system_id))
         for episode_index in range(config.prior.episodes_per_system):
-            episode_id = f"{system_id}-episode-{episode_index:06d}"
-            safe_identifier(episode_id, "episode_id")
-            sensor, targets = _episode_data(
+            episode_id = safe_identifier(f"{system_id}-episode-{episode_index:06d}", "episode_id")
+            episode = _episode_data(
                 config,
                 system_id=system_id,
                 episode_id=episode_id,
-                split=split_by_system[system_id],
                 episode_seed=stable_seed("episode", config.train.seed, system_id, episode_id),
                 mechanism=mechanism,
                 background=background,
             )
-            arrays = build_record_arrays(
-                sensor,
-                targets,
-                system_id=system_id,
-                episode_id=episode_id,
-                split=split_by_system[system_id],
-                backend=SYNTHETIC_BACKEND,
+            entries.append(
+                write_episode(
+                    root, episode, config=config, backend=BACKEND,
+                    system_id=system_id, episode_id=episode_id, split=split_by_system[system_id],
+                )
             )
-            relative = f"episodes/{system_id}/{episode_id}.npz"
-            digest = write_npz(root / Path(*relative.split("/")), arrays)
-            episodes.append(
-                {
-                    "path": relative,
-                    "split": split_by_system[system_id],
-                    "system_id": system_id,
-                    "episode_id": episode_id,
-                    "sha256": digest,
-                }
-            )
-
-    manifest = make_manifest(
-        config, backend=SYNTHETIC_BACKEND, system_splits=system_splits, episodes=episodes
-    )
-    write_manifest(root, manifest)
+    write_manifest(root, config, BACKEND, entries)
     return validate_manifest(root, config)

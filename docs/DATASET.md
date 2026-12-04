@@ -1,228 +1,146 @@
-# Dataset format and generation
+# Dataset format and import
 
-The data package offers a deterministic procedural RGB kinematic generator, a
-manifest-validated PyTorch dataset, variable-length collation, a strict NPZ recorder
-interchange contract, and a file-based LabUtopia JSON importer. The synthetic backend
-is a renderer with commanded object motion and simple hidden kinematic relations. It
-does not provide live contact physics, simulator acquisition, or physical recorder
-connection.
+The data package offers a deterministic procedural RGB kinematic generator, LabUtopia
+importers (one run, or a whole frozen system-group manifest), a strict NPZ interchange
+contract, a manifest-validated PyTorch dataset and variable-length collation. The
+synthetic backend is a renderer with commanded object motion and simple hidden kinematic
+relations; it is not contact physics.
 
 ```python
-from pathlib import Path
-
 from rch_pfn.config import load_config
 from rch_pfn.data import EpisodeDataset, collate_episodes, generate_dataset
 
-config = load_config("configs/default.yaml")
-manifest = generate_dataset(config, Path("data/procedural"))
-train = EpisodeDataset("data/procedural", "train", config)
+config = load_config("configs/smoke.yaml")
+generate_dataset(config, "data/smoke")          # refuses an existing dataset directory
+train = EpisodeDataset("data/smoke", "train", config)
 evidence, targets = collate_episodes([train[0], train[1]])
 ```
 
-`generate_dataset(config, output)` derives independent seeds from the configured
-training seed, system ID, and episode ID. Repeating generation with the same config
-produces the same NPZ bytes and SHA-256 hashes. Each system has shared mechanism
-parameters across its episodes. System IDs are shuffled deterministically, then
-assigned wholly to train, val, or test; no system can occur in more than one split.
-The manifest stores the serialized config, backend, system groups, and relative
-episode paths with hashes. It contains no source-machine paths.
+## Input groups and modalities
 
-The generator simulates the full commanded trajectory before selecting an observation
-cutoff. It then retains only frames that have arrived by the query time. Captures are
-ordered by exposure time and can have delayed arrivals. Each command response is its
-own segment while within capacity; longer records use contiguous grouped segments.
-The query anchor is the latest exposure; its delay is zero in this fixture so the
-next target frame is strictly future. Evidence ends at the latest retained capture. Its actions and
-observed results summarize commands and measured motion since the preceding retained
-capture. `future_actions`, `future_response`, `future_image`, and success labels are
-stored only under `target__*` keys; they are never fields of `EvidenceBatch`.
+The contract (`src/rch_pfn/schema.py`) declares every field once, with its kind and
+whether its first axis is evidence time. Storage, batching, slicing and validation read
+these declarations.
 
-## NPZ namespaces
-
-Each episode is an NPZ archive written with fixed ZIP metadata and loaded with
-`numpy.load(..., allow_pickle=False)`. It uses these namespaces:
-
-- `sensor__*`: `images`, `pixel_valid`, `frame_valid`, `camera_valid`, `timestamps`,
-  `arrival_times`, `query_time`, `actions`, `robots`, `calibration`, `task`,
-  `observed_results`, `result_valid`, `segment_ids`, `anchor_poses`, `metric_valid`,
-  `source_ids`, and `reference_version`.
-- `target__*`: `poses`, `pose_valid`, `instance_masks`, `entity_valid`, `visibility`,
-  `change_times`, `change_valid`, `future_actions`, `future_response`,
-  `future_response_valid`, `future_image`, `future_image_valid`, `future_success`, and
-  `future_success_valid`.
-- Optional target pairs: `equivalent_poses` with `equivalent_valid`, `image_points`
-  with `image_points_valid`, `relation_relevance` with `relation_relevance_valid`,
-  and `contact_states` with `contact_valid`. Relevance is `[N,N]` in [0,1] and needs
-  a measured/task-supervised definition; contact uses integer unknown/no/yes = 0/1/2.
-  The renderer does not manufacture contact or causal relevance labels. Batches may
-  mix labeled and unlabeled examples; missing optional groups receive false masks.
-- `meta__*`: format version, system ID, episode ID, split, and backend. No credentials
-  or imported source path is stored.
-
-Array dimensions omit the leading batch dimension used by `EvidenceBatch` and
-`TrainingTargets`. Images are stored as uint8 `[T,C,3,H,W]`; the loader converts them
-to float `[0,1]`. Future images use `[C,3,H,W]`. Floating image arrays supplied by a
-recorder must already be in `[0,1]`. Masks and validity arrays are boolean; identifiers
-and categorical time labels are integer arrays. Times are seconds, poses are meters
-and rotation vectors are radians. `metric_valid=False` is supported for a recording
-whose physical scale is unknown; consumers must not interpret its pose scale as
-calibrated metric distance.
-
-`calibration[..., :9]` is row-major camera intrinsics `K`, followed by the row-major
-camera-to-base 4x4 transform in `calibration[..., 9:]`. The synthetic backend has one
-fixed overhead camera. Its `image_points[N,2]` are direct camera projections of each
-valid target pose origin at the query frame. They are not estimated from instance-mask
-centroids. Other recorders may omit this optional pair when object-frame origins are
-unknown; if present, `image_points_valid` must mark only true projected origins.
-
-For the default action width of eight, action dimensions 0:3 are commanded translation,
-3:6 are commanded rotation-vector increments, dimension 6 is gripper aperture, and
-dimension 7 is the command family. The robot vector stores gripper pose (six values),
-aperture, and linear/angular twist (six values), then zero padding if configured wider.
-`future_response` has `robot_dim` values and represents the next robot-state increment;
-`observed_results` has `outcome_dim` values and represents measured historical action
-results. `future_success` is a float32 0/1 target, with its own validity flag.
-
-Objects have persistent random color and shape, a variable active object count padded
-to `prior.max_objects`, and opaque rendered geometry. The configured occlusion rate
-creates overlapping objects; instance masks describe visible pixels only. Hidden
-pairwise relation changes can couple one object's motion to commanded actor motion.
-The event itself is not rendered as a label, text, filename, or event ID. A change
-label is 0 for no event inside the observed window, 1 for a relation active before the
-window, and 2 through `time_bins + 1` for a change in an observed time bin. Relations
-outside the observed window do not receive a past-window event label.
-
-`EpisodeDataset` validates every manifest entry and file hash before yielding the
-requested split, then checks each record against the supplied config. It returns
-`(EvidenceBatch, TrainingTargets)` with batch size one. `collate_episodes` pads time
-and object axes; padded evidence frames and targets are marked invalid. Training code
-should construct the dataset through `EpisodeDataset` so manifest validation runs.
-
-## LabUtopia JSON import
-
-`import_labutopia_episode` converts one native LabUtopia insertion recording into the
-`labutopia_recorder_v2` backend and validates the resulting manifest before returning.
-The input path must be `motion.json` or `partial-motion.json`; an adjacent
-`outcome.json` is used when present. The CLI uses the same API:
-
-```bash
-rch-pfn import-labutopia \
-  --motion recordings/run-001/motion.json \
-  --config configs/labutopia_deployable.yaml \
-  --output data/labutopia \
-  --system-id system-001 --episode-id episode-001 --split train
-```
-
-To import the official LabUtopia RGB/calibration episode, add the HDF5 path. It must
-identify the same source JSON by SHA-256 and contain both `third_person` and `wrist`:
-
-```bash
-rch-pfn import-labutopia \
-  --motion recordings/run-001/motion.json \
-  --calibrated-rgb recordings/run-001/official-recorder/dataset/episode_0000.h5 \
-  --config configs/labutopia_deployable.yaml \
-  --output data/labutopia
-```
-
-The Python entry point is:
-
-```python
-from rch_pfn.data import import_labutopia_episode
-
-summary = import_labutopia_episode(
-    "recordings/run-001/motion.json",
-    "data/labutopia",
-    config=config,
-    system_id="system-001",
-    episode_id="episode-001",
-    split="train",
-    policy="deployable",
-    calibrated_rgb_path="recordings/run-001/official-recorder/dataset/episode_0000.h5",
-)
-```
-
-The importer provides complete raw archive retention for the native JSON episode. The
-output stores the byte-for-byte `motion.json`, optional `outcome.json`, and every other
-top-level `*.json` file beside the motion file under `archive__*` NPZ fields. The
-`archive__source_manifest_json` field records each source name, array key, byte count,
-and SHA-256; `archive__field_manifest_json` records the projection and policy. Raw
-source bytes remain available even when a field is excluded from model evidence. The
-archive scan covers JSON sidecars in the episode directory; non-JSON files and nested
-directories require separate preservation by the acquisition pipeline.
-
-The model projection is bounded by `model.max_frames` and
-`model.recorder_trace_frames`. Frame selection always keeps the first and last frame
-and every phase boundary, then fills the remaining capacity deterministically. With
-calibrated RGB, only source frames present in the HDF5 are candidates. A 480 Hz
-actual-pose trace is sampled down to the trace budget. The selected recorder arrays
-are structured, shape-checked, and stored under `recorder__*`; the raw JSON archive is
-not truncated by either budget. The field manifest records raw and projected
-frame/trace counts, camera names, HDF5 hash, and selected source frame indices.
-
-Calibrated RGB import fails closed when the HDF5 motion/outcome hashes, source-frame
-indices, timestamps, joint states, actions, camera validity, pinhole intrinsics, or
-camera-to-initial-base extrinsics do not match the JSON source. The HDF5 uses schema
-`labutopia-calibrated-rgb-v2`: each view stores the measured Isaac Sim
-`rendering_time`, plus the rational `rendering_frame` reference returned by the
-official camera API. Both views must share the measured timestamp and rational
-reference for each capture within the recorder tolerance. `timestamps` and
-`camera_timestamps` therefore represent the canonical measured camera clock;
-`source_timestamps` stores the original motion time for each `source_frame_indices`
-entry and is checked against the JSON source separately. The source-to-camera
-residual is reported in the manifest and is not required to be zero when the
-simulation render clock and pose-replay clock advance independently. Rational
-`render_frame` values are reference tokens, not seconds; their numerator must not
-be divided by their denominator to manufacture a time. The HDF5 explicitly labels
-the capture as `isaacsim_pose_replay`.
-
-The two policies define which simulator-only channels are valid model evidence:
-
-| Policy | Recorder evidence | Purpose |
+| Group | Presence | Contents |
 |---|---|---|
-| `deployable` | Joint state, joint targets/applied targets, and sample timing remain valid. Body transforms, contacts, scripted phase, and the high-rate trace are masked invalid. | Train or inspect the path that excludes privileged simulator state. |
-| `recorder_oracle` | The normalized body, contact, and trace channels are also valid. | Explicit oracle or ablation experiments using simulator recorder state. |
+| core | always | timing, `actions` (commanded targets), `robots` (measured proprioception), task, observed results, segments, `anchor_poses` (robot base and hand), source IDs |
+| cameras | optional, all-or-none | `images`, `pixel_valid`, `camera_valid`, `calibration` |
+| recorder | iff the input policy exposes recorder channels | object body poses, finger contacts, controller phase, high-rate trace |
 
-Both policies retain the raw archive. The final tube pose is a training target and is
-kept separate from `EvidenceBatch`; it is not supplied as current-state evidence. The
-oracle policy must not be interpreted as a deployable sensor configuration.
+`model.vision=false` builds no image encoder; such a model rejects camera evidence. With
+`model.vision=true` a batch may mix camera and camera-free episodes: a camera-free
+episode pads to "no camera" and is represented exactly as it would be alone (tested).
+`train.camera_dropout` removes a training sample's cameras with that probability, so one
+model serves both inputs; `rch-pfn evaluate --without-cameras` scores the camera-free
+path of such a model.
 
-Without a calibrated RGB HDF5, the importer retains its prior behavior and writes
-invalid visual placeholders. With HDF5, it imports two RGB streams and their intrinsic
-and per-frame extrinsic calibration; observed outcomes, robot responses, instance
-masks, and future images remain invalid because those target channels are not provided
-by this capture. The stored RGB is resized with nearest-neighbor sampling when the
-configured model image size differs from the recorder resolution. Applied joint
-targets populate the nine-dimensional action field, and measured joint positions plus
-velocities populate the 18-dimensional robot field. It expects the current 13-body,
-9-joint, two-contact-pair layout and all body paths. A boolean success value is
-imported when available; non-boolean outcome values remain invalid.
+Targets mirror this split: core supervision (poses, relation changes, future response and
+success) plus optional image-space label groups in `TrainingTargets.cameras`:
+`segmentation` (`instance_masks`, `visibility`), `future` (next-frame image) and
+`image_points`. Each group exists only where that label was actually produced; nothing
+is written as a zero placeholder. Vision losses count only samples with camera-0 pixels
+and segmentation labels; without masks, slot i is matched to object i.
 
-## Real recorder NPZ contract
+## NPZ records
 
-No physical acquisition adapter is implemented here. A recorder can use
-`export_recorder_npz(path, sensor, targets, config=..., system_id=...,
-episode_id=..., split=...)` to validate and write one contract archive. `sensor` and
-`targets` may be unbatched mappings keyed by the field names above, or batch-one
-`EvidenceBatch` and `TrainingTargets` instances. A recorder archive must include all
-required sensor and training-target fields, the `meta__*` scalars, the exact units and
-shapes in `IMPLEMENTATION_CONTRACT.md`, and any valid camera calibration and anchor
-poses. Optional symmetry alternatives and true pose-origin image projections may be
-omitted as pairs.
+Each episode is an NPZ archive with fixed ZIP metadata, loaded with
+`numpy.load(..., allow_pickle=False)`. Member names carry a namespace:
 
-Import the archive with:
+- `sensor__*` core evidence, `camera__*` camera evidence, `recorder__*` recorder channels;
+- `target__*` core targets, `camera_target__*` image-space label groups;
+- `archive__*` raw source bytes and provenance JSON (never model input);
+- `meta__*` format version (3), system ID, episode ID, split and backend.
 
-```python
-from rch_pfn.data import import_recorder_npz
+Arrays omit the batch axis. Images are uint8 `[T,C,3,H,W]` (or float in [0,1]); masks are
+boolean; identifiers and categorical labels are integers. Times are seconds, poses are
+meters and rotation vectors radians. `calibration[..., :9]` is row-major `K`, then the
+row-major camera-to-base 4x4 transform. `metric_valid=False` marks a recording of unknown
+scale. Records of earlier format versions are rejected: re-import or regenerate.
 
-manifest = import_recorder_npz(
-    "recording.npz", "data/recorder", config=config,
-)
+The manifest (`manifest.json`, schema 3) stores the backend, the serialized config, the
+system-level splits and every episode path with its SHA-256. Splits are assigned per
+system and may use any identifier; training reads `train` and `val`. A dataset only
+serves configs that agree on the fields that define its content (`recorder_policy`, the
+query cutoff and the success label). `EpisodeDataset` validates every hash, identity and
+the full tensor contract before yielding a split.
+
+## LabUtopia runs
+
+A run directory holds `motion.json`, `outcome.json` and optionally an official calibrated
+RGB HDF5. Each quantity enters the model once:
+
+| Role | Source | Field |
+|---|---|---|
+| proprioception | joint positions (9) + velocities (9) | `robots` |
+| commands | `applied_targets` (9) | `actions` |
+| forward kinematics | `panda_link0` and `panda_hand` poses | `anchor_poses` |
+| policy channels | contacts and phase; tube pose and 480 Hz trace | `recorder__*` |
+| cameras | calibrated RGB HDF5 (third person + wrist) | `camera__*` |
+| targets | final tube pose; success label | `target__*` |
+
+Not inputs: `joint_targets` equals `applied_targets` (max difference 1.2e-7 on the v2.1
+physics layer) and the remaining robot link poses are forward kinematics of the joints.
+All poses are in the robot base frame at the first evidence frame. The importer needs
+`action_dim=9`, `robot_dim=18`, `recorder_body_count=1` (the tube) and two contact pairs.
+
+| Policy | Recorder channels | Use |
+|---|---|---|
+| `deployable` | none (no recorder group) | sensors a real robot has |
+| `sim_force` | finger-tube contacts, controller phase | contact-sensing hypothesis; the tube pose stays hidden because the label derives from it |
+| `recorder_oracle` | + tube pose, causal 480 Hz hand/tube trace | upper bound and ablations only |
+
+Hidden channels are zeroed and masked; validation rejects any record or batch whose masks
+expose a channel the policy hides. Every record archives the source JSON byte-for-byte,
+each sidecar JSON with its hash, and a field manifest giving every JSON leaf's role.
+
+Frame selection keeps the first and last frame and every phase boundary within
+`model.max_frames`; with RGB only captured frames are candidates and evidence time is
+the measured camera clock. `recorder_query_phase/fraction` stops evidence inside a phase
+while the targets keep describing the episode end. Calibrated RGB import fails closed
+when hashes, frame indices, timestamps, joint states, actions or calibration disagree with
+the JSON source.
+
+One run:
+
+```bash
+rch-pfn import-labutopia --motion run-001/episode/motion.json \
+  --config configs/labutopia/sim_force.yaml --output data/one --system-id s --episode-id e
 ```
 
-The system, episode, and split supplied to export are preserved and checked on import.
-Repeated imports append episodes only when the system remains in its original split;
-duplicate identities and attempts to mix recorder and synthetic backends fail. The
-importer revalidates shapes, dtypes, finite values, causal timestamps, source IDs,
-validity masks, and the system-level split before writing a manifest. An external
-recording with unknown scale should set its scalar `sensor__metric_valid` to false and
-provide no fabricated metric calibration.
+A frozen protocol-v2 system-group manifest (all runs at once):
+
+```bash
+rch-pfn import-system-groups \
+  --groups data/system-groups-v2.1-20261108 \
+  --runs <p-layer>/runs <resample>/runs \
+  --config configs/labutopia/sim_force.yaml --output data/v2.1-p-sim_force
+```
+
+Each manifest episode `v2-fam-A-g01-e01` becomes system `v2-fam-A-g01`, episode `e01`, in
+split `train`, `val`, `test_system` or `test_composition`. A later `--runs` directory's
+`<case>-rs<N>` resample replaces the original. Runs failing the physics-sanity gate (slip
+> 100 mm or penetration > 1 mm) are excluded; `import_report.json` lists imported,
+excluded, missing and resampled runs. `--rgb` directories may supply
+`<case>/episode_0000.h5` renders. Records are written first, the manifest once, and the
+dataset is validated once.
+
+## Synthetic generator
+
+`generate_dataset(config, output)` derives seeds from the training seed, system ID and
+episode ID, so the same config produces the same bytes and hashes. Each system shares
+mechanism parameters across its episodes and is assigned wholly to train, val or test.
+The full commanded trajectory is simulated before an observation cutoff; only frames that
+have arrived by the query time are kept, with delayed arrivals. Future actions, responses,
+images and success exist only as targets. Objects have persistent colour and shape;
+instance masks describe visible pixels; hidden pairwise relation changes are labeled 0
+(none in window), 1 (active before the window) or 2 + time bin. `image_points` are direct
+projections of target pose origins, not mask centroids.
+
+## Interchange NPZ
+
+`export_recorder_npz(path, evidence, targets, config=..., system_id=..., episode_id=...,
+split=...)` writes one batch-one episode in the `recorder_npz` contract;
+`import_recorder_npz(path, root, config=...)` appends it to a dataset under the same
+identity, rejecting duplicates and cross-split systems. Records without cameras store no
+image arrays.

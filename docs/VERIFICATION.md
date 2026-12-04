@@ -1,4 +1,26 @@
-# Verification record — 2026-10-25
+# Verification record — 2026-12-04 (input contract v2: optional cameras)
+
+Workstation CPU, project environment, refactor test tree; no GPU used.
+
+| Check | Result |
+|---|---|
+| Pytest suite | 74 passed (including the official DINOv2 ViT-S/14 equivalence tests) |
+| Ruff (`src`, `tests`) | Passed |
+| Camera-free model | `model.vision=false` builds no image encoder, trains, and rejects camera evidence |
+| Mixed batches | A camera-free sample gives the same belief and success logits alone and batched with a camera sample |
+| Vision losses | Unchanged by adding a camera-free sample to a batch; slot i is matched to object i without masks |
+| Camera dropout | Deterministic per (seed, step): continuous and resumed runs give identical parameters |
+| Duplicate inputs removed | Recorder carries no joint stream and no robot link poses; `joint_targets` (= `applied_targets`, max diff 1.2e-7) is not an input |
+| Frame selection | Vectorized greedy fill equals the original algorithm on 25 random cases |
+| v2.1 physics-layer import | 358 of 360 runs imported in 6 min (4 processes, 0.67 GB RSS), 1.5 GB; 2 excluded by the physics-sanity gate pending resamples; 5 resamples substituted |
+
+Behavior changes relative to 2026-11 checkpoints and datasets (which no longer load;
+re-import from the raw runs): `deployable` now receives the forward-kinematics base and
+hand anchors; contact normal force and count are scaled; the presence loss no longer
+trains on camera-free samples; rendered LabUtopia samples carry no placeholder
+segmentation labels; evaluation quadrature is fixed per scene.
+
+# Verification record — 2026-10-25 (initial implementation)
 
 All execution was on the existing HP workstation, in the project's isolated environment,
 using CPU. Neither workstation GPU workload was interrupted. No model training or test

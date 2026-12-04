@@ -1,0 +1,4 @@
+# Upper bound and ablations: adds the tube pose and the 480 Hz hand/tube trace.
+base: base.yaml
+model:
+  recorder_policy: recorder_oracle

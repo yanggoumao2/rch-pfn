@@ -1,357 +1,226 @@
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import replace
-from pathlib import Path
 
-import h5py
 import numpy as np
 import pytest
 import torch
+from fixtures import labutopia_config, write_calibrated_rgb, write_episode_files
 
-from rch_pfn.config import load_config
-from rch_pfn.data import EpisodeDataset, collate_episodes, import_labutopia_episode
-from rch_pfn.data.format import read_npz, split_recorder_arrays
+from rch_pfn.data import (
+    EpisodeDataset,
+    collate_episodes,
+    import_labutopia_episode,
+    import_system_group_runs,
+)
+from rch_pfn.data.dataset import read_record
+from rch_pfn.data.labutopia import _select_frames
 from rch_pfn.model import RCHPFN
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
-
-def _config(policy: str, action_dim: int = 9):
-    config = load_config(REPO_ROOT / "configs" / "smoke.yaml")
-    model = replace(
-        config.model,
-        action_dim=action_dim,
-        robot_dim=18,
-        max_frames=8,
-        recorder_enabled=True,
-        recorder_policy=policy,
-    )
-    return replace(config, model=model)
-
-
-def _episode_files(root: Path) -> tuple[Path, bytes, bytes]:
-    episode = root / "episode-001"
-    episode.mkdir(parents=True)
-    body_paths = [f"/World/robot/panda_link{index}" for index in range(9)] + [
-        "/World/robot/panda_hand",
-        "/World/robot/panda_leftfinger",
-        "/World/robot/panda_rightfinger",
-        "/World/InsertionStation/SeatFrame/TubeReference",
-    ]
-    frames = []
-    for index, phase in enumerate(("post_reset", "hold", "insert", "insert")):
-        positions = [[1.0 + index * 0.01, 2.0 + body * 0.001, 3.0] for body in range(13)]
-        contacts = {}
-        for side in ("left", "right"):
-            count = int(index == 2)
-            contacts[side] = {
-                "force_world_n": [1.0, 0.0, 0.0] if count else [0.0, 0.0, 0.0],
-                "normal_force_sum_n": float(count),
-                "points_world_m": [[1.25, 2.5, 3.75]] if count else [],
-                "normals_world": [[0.0, 0.0, 1.0]] if count else [],
-                "separations_m": [0.001] if count else [],
-                "count": count,
-            }
-        frames.append(
-            {
-                "time": index * 0.01,
-                "phase": phase,
-                "positions": positions,
-                "orientations_wxyz": [[1.0, 0.0, 0.0, 0.0] for _ in range(13)],
-                "joint_positions": [index * 0.01] * 7 + [0.02, 0.03],
-                "joint_velocities": [0.1] * 9,
-                "joint_targets": [0.2] * 9,
-                "applied_targets": [0.15] * 9,
-                "grasp_contacts": contacts,
-                "future_unknown_frame_field": {"nested": [None, "保留"]},
-            }
-        )
-    trace = [
-        {
-            "physics_step": index,
-            "time_s": index * 0.002,
-            "phase": "insert",
-            "hand_position_world_m": [1.0 + index * 0.001, 2.0, 3.0],
-            "hand_orientation_wxyz": [1.0, 0.0, 0.0, 0.0],
-            "tube_position_world_m": [1.1 + index * 0.001, 2.0, 3.0],
-            "tube_orientation_wxyz": [1.0, 0.0, 0.0, 0.0],
-        }
-        for index in range(16)
-    ]
-    motion = {
-        "body_paths": body_paths,
-        "frames": frames,
-        "actual_pose_samples_480hz": trace,
-        "liner_contact_monitor_480hz": {"sample_count": 64, "by_phase": {"insert": {"contact_sample_count": 2}}},
-        "unknown_root_field": {"unicode": "完整保留", "null": None},
-    }
-    outcome = {"experiment_success": True, "failure_reasons": [], "unknown_outcome_field": {"x": 1}}
-    motion_bytes = (json.dumps(motion, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
-    outcome_bytes = (json.dumps(outcome, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
-    motion_path = episode / "motion.json"
-    (episode / "outcome.json").write_bytes(outcome_bytes)
-    motion_path.write_bytes(motion_bytes)
-    return motion_path, motion_bytes, outcome_bytes
-
-
-def _calibrated_rgb_file(
-    path: Path,
-    motion_path: Path,
-    motion_bytes: bytes,
-    outcome_bytes: bytes,
-    *,
-    offset_wrist_timestamp: float = 0.0,
-) -> Path:
-    motion = json.loads(motion_bytes)
-    outcome = json.loads(outcome_bytes)
-    outcome.update(success=True, task_success=True, strict_geometry_pass=True)
-    outcome_bytes = (json.dumps(outcome, separators=(",", ":")) + "\n").encode()
-    motion_path.with_name("outcome.json").write_bytes(outcome_bytes)
-    times = np.asarray([frame["time"] for frame in motion["frames"]], dtype=np.float64)
-    camera_names = ["third_person", "wrist"]
-    intrinsics = np.asarray(
-        [[[8.0, 0.0, 2.0], [0.0, 8.0, 2.0], [0.0, 0.0, 1.0]]] * 2,
-        dtype=np.float64,
-    )
-    extrinsics = np.repeat(np.eye(4, dtype=np.float64)[None, None], 2, axis=0)
-    extrinsics = np.repeat(extrinsics, len(times), axis=1)
-    extrinsics[1, :, 0, 3] = 0.2
-    rgb = np.zeros((len(times), 224, 224, 3), dtype=np.uint8)
-    rgb[:, :, :, 0] = np.arange(224, dtype=np.uint8)[None, None, :] + 16
-    rgb[:, :, :, 1] = np.arange(len(times), dtype=np.uint8)[:, None, None] * 16 + 32
-    with h5py.File(path, "w") as h5_file:
-        h5_file.attrs["schema"] = "labutopia-calibrated-rgb-v2"
-        h5_file.attrs["camera_names"] = json.dumps(camera_names)
-        h5_file.attrs["coordinate_convention"] = "camera_to_initial_robot_base, meters, USD camera axes"
-        h5_file.attrs["timestamp_convention"] = "measured Isaac Sim camera rendering_time_s; source motion time is stored separately"
-        h5_file.attrs["camera_timestamps_are_measured_rendering_time"] = True
-        h5_file.attrs["capture_mode"] = "isaacsim_pose_replay"
-        h5_file.attrs["source_motion_sha256"] = __import__("hashlib").sha256(motion_bytes).hexdigest()
-        h5_file.attrs["source_outcome_sha256"] = __import__("hashlib").sha256(outcome_bytes).hexdigest()
-        h5_file.attrs["success"] = True
-        h5_file.attrs["task_success"] = True
-        h5_file.attrs["strict_geometry_pass"] = True
-        h5_file.create_dataset("timestamps", data=times)
-        h5_file.create_dataset("source_timestamps", data=times)
-        camera_times = np.repeat(times[None, :], 2, axis=0)
-        camera_times[1, -1] += offset_wrist_timestamp
-        h5_file.create_dataset("camera_timestamps", data=camera_times)
-        h5_file.create_dataset(
-            "agent_pose",
-            data=np.asarray([frame["joint_positions"] for frame in motion["frames"]], dtype=np.float32),
-        )
-        h5_file.create_dataset(
-            "actions",
-            data=np.asarray([frame["applied_targets"] for frame in motion["frames"]], dtype=np.float32),
-        )
-        h5_file.create_dataset("source_frame_indices", data=np.arange(len(times), dtype=np.int64))
-        h5_file.create_dataset("camera_valid", data=np.ones((2, len(times)), dtype=bool))
-        h5_file.create_dataset("camera_intrinsics", data=intrinsics)
-        h5_file.create_dataset("camera_extrinsics", data=extrinsics)
-        h5_file.create_dataset("camera_distortion", data=np.zeros((2, 5), dtype=np.float64))
-        h5_file.create_dataset("render_sequence_numbers", data=np.tile(np.arange(len(times)) + 1, (2, 1)))
-        reference_numerators = np.rint(times * 100).astype(np.int64)
-        h5_file.create_dataset(
-            "render_frame_references",
-            data=np.stack(
-                [np.stack([reference_numerators, np.full_like(reference_numerators, 100)], axis=-1)] * 2
-            ),
-        )
-        for index, name in enumerate(camera_names):
-            image_data = rgb.copy()
-            image_data[:, :, :, 2] = (index + 1) * 32
-            h5_file.create_dataset(f"{name}_rgb", data=image_data)
-    return path
-
-
-def test_labutopia_import_preserves_all_source_json_and_projects_expected_channels(tmp_path):
-    motion_path, motion_bytes, outcome_bytes = _episode_files(tmp_path)
-    config = _config("recorder_oracle")
+def _import(tmp_path, policy, **kwargs):
+    motion_path, motion_bytes, outcome_bytes = write_episode_files(tmp_path)
+    config = labutopia_config(policy, **kwargs.pop("model", {}))
     output = tmp_path / "dataset"
+    import_labutopia_episode(motion_path, output, config=config, system_id="system-001", episode_id="episode-001", **kwargs)
+    dataset = EpisodeDataset(output, "train", config)
+    return config, dataset, dataset.arrays(0), (motion_bytes, outcome_bytes)
 
-    result = import_labutopia_episode(
-        motion_path,
-        output,
-        config=config,
-        system_id="system-001",
-        episode_id="episode-001",
-        policy="recorder_oracle",
-    )
 
-    record = output / result["episode"]
-    recorder, archives = split_recorder_arrays(read_npz(record))
+def test_import_archives_every_source_byte_and_projects_each_quantity_once(tmp_path):
+    config, dataset, _, (motion_bytes, outcome_bytes) = _import(tmp_path, "recorder_oracle")
+    episode = dataset.arrays(0, archives=True)
+    archives, recorder, sensor = episode.archives, episode.recorder, episode.sensor
     assert np.array_equal(archives["motion_json"], np.frombuffer(motion_bytes, dtype=np.uint8))
     assert np.array_equal(archives["outcome_json"], np.frombuffer(outcome_bytes, dtype=np.uint8))
-    assert recorder["body_positions"].shape == (4, 13, 3)
-    assert recorder["joint_positions"].shape == (4, 9)
-    assert recorder["trace_times"].shape == (16,)
-    assert recorder["body_valid"].all()
-    assert recorder["contact_valid"][2].all()
-    np.testing.assert_allclose(recorder["contact_points_base"][2, 0, 0], [0.25, 0.5, 0.75])
-    field_manifest = json.loads(str(archives["field_manifest_json"].item()))
-    assert field_manifest["all_fields_preserved"]
-    assert field_manifest["field_disposition"]["raw_source_preserved"]
-    assert field_manifest["normalized_coordinate_frame"] == "initial_robot_base"
-    assert any(
-        item["path"] == "/unknown_root_field/unicode" and item["disposition"] == "archive_only"
-        for item in field_manifest["all_source_fields"]
-    )
-    assert any(
-        item["path"] == "/frames/*/joint_positions"
-        and item["disposition"] == "model_input"
-        for item in field_manifest["all_source_fields"]
-    )
+    # Proprioception lives in sensor only; the recorder holds the tube, contacts, phase, trace.
+    assert not {"joint_positions", "joint_velocities", "joint_targets", "applied_targets"} & set(recorder)
+    assert recorder["body_positions"].shape == (4, 1, 3)
+    np.testing.assert_allclose(sensor["robots"][:, :9], [[i * 0.01] * 7 + [0.02, 0.03] for i in range(4)], atol=1e-7)
+    np.testing.assert_allclose(sensor["actions"], np.full((4, 9), 0.15))
+    # Anchors: base (link0) and hand, relative to the base at the first frame.
+    np.testing.assert_allclose(sensor["anchor_poses"][0, 0, :3, 3], [0.0, 0.0, 0.0], atol=1e-7)
+    np.testing.assert_allclose(sensor["anchor_poses"][3, 1, :3, 3], [0.03, 0.009, 0.0], atol=1e-6)
+    assert recorder["trace_times"].shape == (16,) and recorder["contact_valid"][2].all()
+    np.testing.assert_allclose(recorder["contact_points_base"][2, 0, 0], [0.25, 0.5, 0.75], atol=1e-6)
+    assert episode.cameras is None
+    fields = {item["path"]: item["disposition"] for item in json.loads(str(archives["field_manifest_json"].item()))["all_source_fields"] if item["source"] == "motion.json"}
+    assert fields["/unknown_root_field/unicode"] == "archive_only"
+    assert fields["/frames/*/joint_targets"] == "duplicate_of_applied_targets"
+    assert fields["/frames/*/grasp_contacts/left/force_world_n"] == "model_input"
 
-    evidence, targets = EpisodeDataset(output, "train", config)[0]
-    assert evidence.recorder is not None
-    assert evidence.recorder.body_valid.all()
-    assert evidence.robots.shape[-1] == 18
-    assert evidence.actions.shape[-1] == 9
-    assert targets.future_success_valid.item()
+    evidence, targets = dataset[0]
     batch, _ = collate_episodes([(evidence, targets), (evidence, targets)])
     with torch.no_grad():
-        prediction = RCHPFN(config.model).eval()(batch)
-    assert torch.isfinite(prediction.final.mean).all()
-    misaligned = replace(
-        evidence.recorder,
-        sample_time=evidence.recorder.sample_time + 0.001,
-    )
-    with pytest.raises(ValueError, match="aligned to evidence timestamps"):
-        replace(evidence, recorder=misaligned).validate(config.model)
+        assert torch.isfinite(RCHPFN(config.model).eval()(batch).final.mean).all()
 
 
-def test_deployable_policy_masks_simulator_truth_but_keeps_robot_channels(tmp_path):
-    motion_path, _, _ = _episode_files(tmp_path)
-    config = _config("deployable")
-    output = tmp_path / "dataset"
-    result = import_labutopia_episode(
-        motion_path,
-        output,
-        config=config,
-        system_id="system-001",
-        episode_id="episode-001",
-        policy="deployable",
-    )
-    recorder, _ = split_recorder_arrays(read_npz(output / result["episode"]))
-    assert not recorder["body_valid"].any()
-    assert not recorder["contact_valid"].any()
-    assert not recorder["phase_valid"].any()
-    assert not recorder["trace_valid"].any()
-    assert recorder["joint_valid"].all()
-
-    evidence, _ = EpisodeDataset(output, "train", config)[0]
-    assert evidence.recorder is not None
-    assert torch.equal(evidence.anchor_poses, torch.eye(4).reshape(1, 1, 1, 4, 4).expand(1, 4, 2, 4, 4))
-    torch.testing.assert_close(evidence.robots[0, :, :9], evidence.recorder.joint_positions[0])
-    torch.testing.assert_close(evidence.robots[0, :, 9:], evidence.recorder.joint_velocities[0])
-    with torch.no_grad():
-        prediction = RCHPFN(config.model).eval()(evidence)
-    assert torch.isfinite(prediction.final.mean).all()
+def test_deployable_datasets_carry_no_recorder(tmp_path):
+    config, dataset, episode, _ = _import(tmp_path, "deployable")
+    assert episode.recorder is None
+    assert not config.model.recorder_enabled
+    evidence, _ = dataset[0]
     model = RCHPFN(config.model).eval()
-    for field_name in (
-        "body_valid",
-        "contact_valid",
-        "contact_point_valid",
-        "phase_valid",
-        "trace_valid",
-    ):
-        mask = getattr(evidence.recorder, field_name).clone()
-        mask.reshape(-1)[0] = True
-        privileged = replace(evidence.recorder, **{field_name: mask})
-        forged = replace(evidence, recorder=privileged)
-        with pytest.raises(ValueError, match="deployable recorder policy forbids"):
-            forged.validate(config.model)
-        with pytest.raises(ValueError, match="deployable recorder policy forbids"):
-            model(forged)
-    with pytest.raises(ValueError, match="manifest recorder policy"):
-        EpisodeDataset(output, "train", _config("recorder_oracle"))
+    assert not hasattr(model, "recorder")
+    with torch.no_grad():
+        assert torch.isfinite(model(evidence).final.mean).all()
+    with pytest.raises(ValueError, match="recorder_policy"):
+        EpisodeDataset(dataset.root, "train", labutopia_config("recorder_oracle"))
 
 
-def test_labutopia_import_supports_action_dimensions_larger_than_joint_count(tmp_path):
-    motion_path, _, _ = _episode_files(tmp_path)
-    config = _config("deployable", action_dim=16)
-    output = tmp_path / "dataset"
-    import_labutopia_episode(
-        motion_path,
-        output,
-        config=config,
-        system_id="system-001",
-        episode_id="episode-001",
-        policy="deployable",
-    )
+def test_sim_force_hides_the_tube_and_trace_and_masks_are_enforced(tmp_path):
+    config, dataset, episode, _ = _import(tmp_path, "sim_force")
+    recorder = episode.recorder
+    assert recorder["contact_valid"].any() and recorder["phase_valid"].all()
+    assert not recorder["body_valid"].any() and not recorder["body_positions"].any()
+    assert "trace_times" not in recorder
+    evidence, target = collate_episodes([dataset[0]])
+    model = RCHPFN(config.model).eval()
+    with torch.no_grad():
+        reference = model(evidence, target.future_actions)
+        moved = replace(evidence.recorder, body_positions=evidence.recorder.body_positions + 0.5)
+        unchanged = model(replace(evidence, recorder=moved), target.future_actions)
+        force = replace(evidence.recorder, contact_force_base=evidence.recorder.contact_force_base + 5.0)
+        pushed = model(replace(evidence, recorder=force), target.future_actions)
+    torch.testing.assert_close(unchanged.final.mean, reference.final.mean)
+    assert not torch.allclose(pushed.final.mean, reference.final.mean)
+    forged = replace(evidence, recorder=replace(evidence.recorder, body_valid=torch.ones_like(evidence.recorder.body_valid)))
+    with pytest.raises(ValueError, match="hides"):
+        model(forged, target.future_actions)
 
-    evidence, _ = EpisodeDataset(output, "train", config)[0]
-    assert evidence.actions.shape == (1, 4, 16)
-    torch.testing.assert_close(evidence.actions[0, :, :9], torch.full((4, 9), 0.15))
-    assert torch.count_nonzero(evidence.actions[0, :, 9:]) == 0
 
-
-def test_calibrated_rgb_import_preserves_two_views_and_aligned_calibration(tmp_path):
-    motion_path, motion_bytes, outcome_bytes = _episode_files(tmp_path)
-    rgb_path = _calibrated_rgb_file(
-        tmp_path / "episode.h5", motion_path, motion_bytes, outcome_bytes
-    )
-    config = _config("deployable")
-    output = tmp_path / "dataset-rgb"
-    result = import_labutopia_episode(
-        motion_path,
-        output,
-        config=config,
-        system_id="system-rgb",
-        episode_id="episode-rgb",
-        calibrated_rgb_path=rgb_path,
-    )
-
-    arrays = read_npz(output / result["episode"])
-    assert arrays["sensor__images"].shape == (4, 2, 3, config.model.image_size, config.model.image_size)
-    assert arrays["sensor__camera_valid"].all()
-    assert arrays["sensor__pixel_valid"].all()
-    np.testing.assert_allclose(
-        arrays["sensor__calibration"][0, 0, :9],
-        [8, 0, 2, 0, 8, 2, 0, 0, 1],
-    )
-    np.testing.assert_allclose(arrays["sensor__calibration"][0, 1, 9 + 3], 0.2)
-    np.testing.assert_allclose(arrays["sensor__timestamps"], arrays["recorder__sample_time"])
-    archive_manifest = json.loads(str(arrays["archive__rgb_record_manifest_json"].item()))
-    assert archive_manifest["camera_names"] == ["third_person", "wrist"]
-    assert archive_manifest["selected_source_frame_indices"] == [0, 1, 2, 3]
-    assert result["camera_names"] == ["third_person", "wrist"]
-
-    evidence, _ = EpisodeDataset(output, "train", config)[0]
-    assert evidence.camera_valid.all()
-    assert evidence.calibration.shape == (1, 4, 2, 25)
-    assert not evidence.recorder.body_valid.any()
+def test_calibrated_rgb_import_adds_the_camera_group_only(tmp_path):
+    motion_path, motion_bytes, outcome_bytes = write_episode_files(tmp_path)
+    rgb_path = write_calibrated_rgb(tmp_path / "episode.h5", motion_path, motion_bytes, outcome_bytes)
+    config = labutopia_config("sim_force")
+    import_labutopia_episode(motion_path, tmp_path / "rgb", config=config, system_id="s", episode_id="e", calibrated_rgb_path=rgb_path)
+    dataset = EpisodeDataset(tmp_path / "rgb", "train", config)
+    episode = dataset.arrays(0)
+    size = config.model.image_size
+    assert episode.cameras["images"].shape == (4, 2, 3, size, size)
+    np.testing.assert_allclose(episode.cameras["calibration"][0, 0, :9], [8, 0, 2, 0, 8, 2, 0, 0, 1])
+    np.testing.assert_allclose(episode.cameras["calibration"][0, 1, 9 + 3], 0.2)
+    # No segmentation or next-frame labels exist for LabUtopia renders.
+    assert episode.camera_targets is None
+    assert dataset.arrays(0).archives is None
+    archived = dataset.arrays(0, archives=True).archives
+    assert json.loads(str(archived["rgb_record_manifest_json"].item()))["camera_names"] == ["third_person", "wrist"]
+    evidence, targets = dataset[0]
+    with torch.no_grad():
+        output = RCHPFN(config.model).eval()(evidence, targets.future_actions)
+    assert output.slot_masks is not None
 
 
 def test_calibrated_rgb_import_rejects_timestamp_misalignment(tmp_path):
-    motion_path, motion_bytes, outcome_bytes = _episode_files(tmp_path)
-    rgb_path = _calibrated_rgb_file(
-        tmp_path / "misaligned.h5",
-        motion_path,
-        motion_bytes,
-        outcome_bytes,
-        offset_wrist_timestamp=1e-4,
-    )
+    motion_path, motion_bytes, outcome_bytes = write_episode_files(tmp_path)
+    rgb_path = write_calibrated_rgb(tmp_path / "bad.h5", motion_path, motion_bytes, outcome_bytes, offset_wrist_timestamp=1e-4)
     with pytest.raises(ValueError, match="camera timestamps are not aligned"):
-        import_labutopia_episode(
-            motion_path,
-            tmp_path / "dataset-rgb",
-            config=_config("deployable"),
-            calibrated_rgb_path=rgb_path,
-        )
+        import_labutopia_episode(motion_path, tmp_path / "d", config=labutopia_config("deployable"), calibrated_rgb_path=rgb_path)
 
 
-def test_import_rejects_unregistered_phase_instead_of_hash_aliasing(tmp_path):
-    motion_path, _, _ = _episode_files(tmp_path)
+def test_import_rejects_unregistered_phase_and_wrong_dimensions(tmp_path):
+    motion_path, _, _ = write_episode_files(tmp_path)
+    with pytest.raises(ValueError, match="LabUtopia records need model"):
+        import_labutopia_episode(motion_path, tmp_path / "d", config=labutopia_config("sim_force", action_dim=16))
     motion = json.loads(motion_path.read_text(encoding="utf-8"))
     motion["frames"][2]["phase"] = "custom_future_phase"
     motion_path.write_text(json.dumps(motion), encoding="utf-8")
-
     with pytest.raises(ValueError, match="unsupported LabUtopia phase"):
-        import_labutopia_episode(
-            motion_path,
-            tmp_path / "dataset",
-            config=_config("recorder_oracle"),
-            policy="recorder_oracle",
+        import_labutopia_episode(motion_path, tmp_path / "d", config=labutopia_config("sim_force"))
+
+
+def test_query_cutoff_hides_later_frames_but_targets_keep_the_episode_end(tmp_path):
+    config, dataset, episode, _ = _import(tmp_path, "sim_force", model={"recorder_query_phase": "insert", "recorder_query_fraction": 0.0})
+    # Fixture frames: post_reset 0.00, hold 0.01, insert 0.02, insert 0.03.
+    assert episode.sensor["frame_valid"].shape == (3,)
+    assert float(episode.sensor["query_time"]) == pytest.approx(0.02)
+    # Tube pose at the last raw frame (0.03), relative to the initial base.
+    np.testing.assert_allclose(episode.targets["poses"][0, :3], [0.03, 0.012, 0.0], atol=1e-6)
+    with pytest.raises(ValueError, match="recorder_query_phase"):
+        EpisodeDataset(dataset.root, "train", replace(config, model=replace(config.model, recorder_query_phase="")))
+
+
+SEATED_BUT_SLIPPED = {"insertion_depth": True, "tube_axis_alignment": True, "held_relative_slip": False,
+                      "final_translation_settled": True, "final_rotation_settled": True}
+
+
+@pytest.mark.parametrize(
+    ("checks", "label", "success", "valid"),
+    [
+        (SEATED_BUT_SLIPPED, "task_outcome", 1.0, True),
+        (dict(SEATED_BUT_SLIPPED, insertion_depth=False), "task_outcome", 0.0, True),
+        (SEATED_BUT_SLIPPED, "recorded", 0.0, True),
+        ({"insertion_depth": True}, "task_outcome", 0.0, False),
+    ],
+)
+def test_success_label_sources(tmp_path, checks, label, success, valid):
+    motion_path, _, _ = write_episode_files(tmp_path)
+    motion_path.with_name("outcome.json").write_text(json.dumps({"experiment_success": False, "checks": checks}))
+    config = labutopia_config("sim_force", recorder_success_label=label)
+    import_labutopia_episode(motion_path, tmp_path / "d", config=config, system_id="s", episode_id="e")
+    targets = EpisodeDataset(tmp_path / "d", "train", config).arrays(0).targets
+    assert float(targets["future_success"]) == success and bool(targets["future_success_valid"]) == valid
+
+
+def test_system_group_import_uses_protocol_splits_resamples_and_sanity_gate(tmp_path):
+    source, _, _ = write_episode_files(tmp_path / "source")
+    runs, resamples = tmp_path / "runs", tmp_path / "resample"
+    cases = {"v2-fam-a-g01-e01": "train", "v2-fam-a-g01-e02": "train", "v2-fam-b-g02-e01": "validation", "v2-fam-c-g03-e01": "test-system"}
+    for case in cases:
+        shutil.copytree(source.parent, runs / case / "episode")
+    shutil.copytree(source.parent, resamples / "v2-fam-a-g01-e02-rs1" / "episode")
+    outcome = json.loads((source.parent / "outcome.json").read_text())
+    insane = dict(outcome, held_relative_slip_m=0.5)
+    sane = dict(outcome, held_relative_slip_m=0.001)
+    for case in cases:
+        (runs / case / "episode" / "outcome.json").write_text(json.dumps(sane))
+    (runs / "v2-fam-a-g01-e02" / "episode" / "outcome.json").write_text(json.dumps(insane))
+    (resamples / "v2-fam-a-g01-e02-rs1" / "episode" / "outcome.json").write_text(json.dumps(sane))
+    (runs / "v2-fam-c-g03-e01" / "episode" / "outcome.json").write_text(json.dumps(insane))
+    groups = tmp_path / "groups"
+    groups.mkdir()
+    episodes = [{"episode_id": case.replace("fam-a", "fam-A").replace("fam-b", "fam-B").replace("fam-c", "fam-C"),
+                 "system_group_id": case.rsplit("-", 1)[0].replace("fam-a", "fam-A").replace("fam-b", "fam-B").replace("fam-c", "fam-C"),
+                 "split": split} for case, split in cases.items()]
+    (groups / "episodes.json").write_text(json.dumps({"meta": {}, "episodes": episodes + [dict(episodes[0], episode_id="v2-fam-A-g01-e09")]}))
+    config = labutopia_config("sim_force")
+    report = import_system_group_runs(groups, [runs, resamples], tmp_path / "dataset", config=config, workers=2)
+    assert report["counts"] == {"train": 2, "val": 1, "test_system": 0, "test_composition": 0}
+    assert report["resampled"] == ["v2-fam-a-g01-e02-rs1"]
+    assert [item["case"] for item in report["excluded"]] == ["v2-fam-c-g03-e01"]
+    assert report["missing"] == ["v2-fam-a-g01-e09"]
+    dataset = EpisodeDataset(tmp_path / "dataset", "val", config)
+    assert dataset.records[0]["system_id"] == "v2-fam-B-g02" and dataset.records[0]["episode_id"] == "e01"
+    assert read_record(dataset.root, dataset.records[0])[1]["split"] == "val"
+    with pytest.raises(FileExistsError):
+        import_system_group_runs(groups, [runs], tmp_path / "dataset", config=config)
+
+
+def _reference_selection(available, mandatory, capacity):
+    """The original pure-Python greedy fill, kept as the specification."""
+    selected = set(mandatory)
+    while len(selected) < capacity:
+        ordered = sorted(selected)
+        candidate = max(
+            (int(index) for index in available if int(index) not in selected),
+            key=lambda index: min(abs(index - known) for known in ordered),
         )
+        selected.add(candidate)
+    return sorted(selected)
+
+
+def test_frame_selection_matches_the_reference_greedy_fill():
+    rng = np.random.default_rng(0)
+    for _ in range(25):
+        count = int(rng.integers(30, 300))
+        cuts = np.sort(rng.choice(np.arange(1, count), size=int(rng.integers(0, 5)), replace=False))
+        phases = np.searchsorted(cuts, np.arange(count), side="right")
+        frames = [{"phase": f"p{phase}"} for phase in phases]
+        available = np.sort(rng.choice(count, size=int(rng.integers(count // 2, count)), replace=False))
+        available = np.union1d(available, np.r_[0, cuts, count - 1]).astype(np.int64)
+        capacity = int(rng.integers(len(cuts) + 2, 40))
+        mandatory = {int(available[0]), int(available[-1])} | {int(c) for c in cuts}
+        expected = available.tolist() if len(available) <= capacity else _reference_selection(available, mandatory, capacity)
+        assert _select_frames(frames, capacity, available).tolist() == expected

@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 from rch_pfn.config import load_config
-from rch_pfn.data.dataset import EpisodeDataset, _record_path, collate_episodes
+from rch_pfn.data import EpisodeDataset, collate_episodes
 from rch_pfn.losses import ResearchLoss
 from rch_pfn.model import RCHPFN
 from rch_pfn.normalization import compute_input_statistics
@@ -57,11 +57,7 @@ def main() -> None:
     device = torch.device(a.device)
 
     dataset = EpisodeDataset(a.data, "train", cfg)
-    labels = []
-    for item in dataset.records:
-        with np.load(_record_path(dataset.root, item["path"])) as arrays:
-            labels.append(float(arrays["target__future_success"]))
-    labels = np.asarray(labels)
+    labels = np.asarray([float(dataset.arrays(i).targets["future_success"]) for i in range(len(dataset))])
     half = a.episodes // 2
     chosen = list(np.flatnonzero(labels == 1)[:half]) + list(np.flatnonzero(labels == 0)[:half])
     items = [dataset[int(i)] for i in chosen]

@@ -1,31 +1,45 @@
-"""Strict, serializable experiment configuration. Unknown keys are errors."""
+"""Strict, serializable experiment configuration. Unknown keys are errors.
+
+A YAML file may name a parent with ``base: <relative path>``; its sections are merged key by
+key, so an experiment file states only what differs from its parent.
+"""
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-# deployable: robot joints and commands only.
-# sim_force: deployable plus simulator finger contacts (force, points, normals, separations),
-#   robot body poses and controller phase; the tube pose and the hand/tube trace stay hidden,
-#   because the success label is computed from the tube pose relative to the hand.
-# recorder_oracle: every recorder stream, including the tube pose.
-RECORDER_POLICIES = frozenset({"deployable", "sim_force", "recorder_oracle"})
+# Which simulator-only recorder channels each input policy may expose to the model.
+# Proprioception (joint positions/velocities, commanded joint targets and the forward-kinematics
+# base/hand poses) is part of every policy and never travels through the recorder.
+#   deployable:      proprioception only; datasets carry no recorder.
+#   sim_force:       + finger contacts and the controller phase. The tube pose stays hidden,
+#                    because the success label is computed from it.
+#   recorder_oracle: + object body poses and the 480 Hz hand/tube trace (upper bound, ablations).
+RECORDER_POLICY_CHANNELS: dict[str, frozenset[str]] = {
+    "deployable": frozenset(),
+    "sim_force": frozenset({"contact", "phase"}),
+    "recorder_oracle": frozenset({"contact", "phase", "body", "trace"}),
+}
+RECORDER_POLICIES = frozenset(RECORDER_POLICY_CHANNELS)
 
 
 @dataclass
 class ModelConfig:
+    # Camera input. False builds no image encoder; datasets must then carry no camera group.
+    vision: bool = True
     image_size: int = 224
     patch_size: int = 16
     vision_dim: int = 384
     vision_layers: int = 12
     vision_heads: int = 6
-    # Pretrained visual backbone (2026-11-08). "" keeps the independently initialized ViT.
-    # "dinov2_vits14" adds a class token, ImageNet pixel normalization and LayerNorm eps 1e-6,
-    # so the encoder computes exactly the official DINOv2 ViT-S/14 forward pass.
+    # Pretrained visual backbone. "" keeps the independently initialized ViT. "dinov2_vits14"
+    # adds a class token, ImageNet pixel normalization and LayerNorm eps 1e-6, so the encoder
+    # computes exactly the official DINOv2 ViT-S/14 forward pass.
     vision_backbone: str = ""
     vision_freeze: bool = False
     dim: int = 256
@@ -56,38 +70,34 @@ class ModelConfig:
     edge_chunk_size: int = 128
     rounds: int = 2
     condition_history: bool = True
-    recorder_body_count: int = 13
-    recorder_joint_count: int = 9
+    recorder_policy: str = "deployable"
+    # Object bodies in the recorder (robot links are proprioception, not recorder bodies).
+    recorder_body_count: int = 1
     recorder_contact_pairs: int = 2
     recorder_contact_points: int = 128
     recorder_trace_frames: int = 256
-    recorder_enabled: bool = False
-    recorder_policy: str = "deployable"
     recorder_force_scale: float = 10.0
-    recorder_velocity_scale: float = 2.0
-    # Per-channel standardization of proprioception and actions with training-split
-    # statistics stored as model buffers (2026-11-09). Without it, deployable inputs differ
-    # across episodes by ~0.1-1% of their magnitude and the model ignored them.
+    # Per-channel standardization of robots and actions with training-split statistics stored
+    # as model buffers. Without it, proprioception differs across episodes by ~0.1-1% of its
+    # magnitude and the model ignored it (2026-11-09).
     input_normalization: bool = False
-    # Query cutoff for LabUtopia import (2026-11-09). "" keeps every frame, so the query is at
-    # the end of the episode. Otherwise evidence stops at the start of this phase plus
-    # recorder_query_fraction of its duration; the success and final-pose targets still
-    # describe the end of the episode.
+    # LabUtopia query cutoff. "" keeps every frame, so the query is at the end of the episode.
+    # Otherwise evidence stops at the start of this phase plus recorder_query_fraction of its
+    # duration; the success and final-pose targets still describe the end of the episode.
     recorder_query_phase: str = ""
     recorder_query_fraction: float = 0.0
-    # Success label source for LabUtopia import (2026-11-10). "recorded" keeps the outcome
-    # file's success flag, which also fails runs whose tube slid > 3 mm in the hand.
-    # "task_outcome" counts only the task: inserted to depth, aligned, settled.
+    # LabUtopia success label. "recorded" keeps the outcome file's flag, which also fails runs
+    # whose tube slid > 3 mm in the hand; "task_outcome" counts only inserted, aligned, settled.
     recorder_success_label: str = "recorded"
+
+    @property
+    def recorder_enabled(self) -> bool:
+        return bool(RECORDER_POLICY_CHANNELS[self.recorder_policy])
 
     def validate(self) -> None:
         for f in fields(self):
             v = getattr(self, f.name)
-            if (
-                isinstance(v, int)
-                and not isinstance(v, bool)
-                and v < 1
-            ):
+            if isinstance(v, int) and not isinstance(v, bool) and v < 1:
                 raise ValueError(f"model.{f.name} must be positive")
         if self.dim % self.heads or self.vision_dim % self.vision_heads:
             raise ValueError("attention widths must be divisible by head counts")
@@ -95,6 +105,8 @@ class ModelConfig:
             raise ValueError("image_size must be divisible by patch_size")
         if self.vision_backbone not in ("", "dinov2_vits14"):
             raise ValueError("vision_backbone must be '' or 'dinov2_vits14'")
+        if self.vision_backbone and not self.vision:
+            raise ValueError("vision_backbone needs model.vision=true")
         if self.vision_backbone == "dinov2_vits14" and (
             self.patch_size, self.vision_dim, self.vision_layers, self.vision_heads, self.ff_multiplier
         ) != (14, 384, 12, 6, 4):
@@ -113,11 +125,9 @@ class ModelConfig:
             raise ValueError("recorder_success_label must be 'recorded' or 'task_outcome'")
         if not 0 <= self.dropout < 1:
             raise ValueError("dropout must be in [0, 1)")
-        for name in ("min_std", "translation_scale", "rotation_scale", "bias_bound"):
+        for name in ("min_std", "translation_scale", "rotation_scale", "bias_bound", "recorder_force_scale"):
             if getattr(self, name) <= 0:
-                raise ValueError(f"{name} must be positive")
-        if self.recorder_force_scale <= 0 or self.recorder_velocity_scale <= 0:
-            raise ValueError("recorder normalization scales must be positive")
+                raise ValueError(f"model.{name} must be positive")
 
 
 @dataclass
@@ -129,10 +139,12 @@ class TrainConfig:
     weight_decay: float = 0.01
     grad_clip: float = 1.0
     device: str = "cpu"
-    num_workers: int = 0
     cpu_threads: int = 4
     # Checkpoint for model.vision_backbone, loaded once before a fresh run (not on resume/init-from).
     vision_weights: str = ""
+    # Probability of removing a training sample's camera group, so one model serves camera and
+    # camera-free inputs. Evaluation never drops cameras unless asked (evaluate --without-cameras).
+    camera_dropout: float = 0.0
     ema_decay: float = 0.99
     eval_every: int = 200
     save_every: int = 200
@@ -142,12 +154,14 @@ class TrainConfig:
     geometry_weight: float = 0.1
     round1_weight: float = 0.25
     # Direct log score of the mixture's marginal success probability (2026-11-12).
-    # 0 keeps the earlier objective; round 1 gets it scaled by round1_weight.
+    # 0 keeps the joint mixture objective only; round 1 gets it scaled by round1_weight.
     success_marginal_weight: float = 0.0
 
 
 @dataclass
 class PriorConfig:
+    """Procedural kinematic prior used by ``rch-pfn generate``."""
+
     systems: int = 100
     episodes_per_system: int = 4
     frames: int = 8
@@ -175,35 +189,28 @@ class Config:
     def validate(self) -> None:
         self.model.validate()
         t, p = self.train, self.prior
-        if min(t.steps, t.batch_size, t.eval_every, t.save_every) < 1:
+        if min(t.steps, t.batch_size, t.eval_every, t.save_every, t.cpu_threads) < 1:
             raise ValueError("training counts must be positive")
-        if t.num_workers != 0:
-            raise ValueError("step-exact sampler currently supports num_workers=0 only")
-        if (
-            t.cpu_threads < 1
-            or not 0 <= t.ema_decay < 1
-            or t.learning_rate <= 0
-            or t.grad_clip <= 0
-        ):
-            raise ValueError("invalid optimizer/worker configuration")
-        if (
-            min(
-                t.vision_weight,
-                t.state_weight,
-                t.prediction_weight,
-                t.geometry_weight,
-                t.round1_weight,
-                t.success_marginal_weight,
-                t.weight_decay,
-            )
-            < 0
-        ):
+        if not 0 <= t.ema_decay < 1 or t.learning_rate <= 0 or t.grad_clip <= 0:
+            raise ValueError("invalid optimizer configuration")
+        if not 0 <= t.camera_dropout < 1:
+            raise ValueError("train.camera_dropout must be in [0, 1)")
+        if t.camera_dropout and not self.model.vision:
+            raise ValueError("train.camera_dropout needs model.vision=true")
+        weights = (
+            t.vision_weight, t.state_weight, t.prediction_weight, t.geometry_weight,
+            t.round1_weight, t.success_marginal_weight, t.weight_decay,
+        )
+        if min(weights) < 0:
             raise ValueError("loss weights and weight decay must be nonnegative")
         if not 1 <= p.min_objects <= p.max_objects <= self.model.slots:
-            raise ValueError("prior object count must fit the visual slot budget")
+            raise ValueError("prior object count must fit the slot budget")
         if not 2 <= p.frames <= self.model.max_frames or p.systems < 3:
             raise ValueError("invalid prior frames/systems")
-        if p.episodes_per_system < 1 or p.dt <= 0 or p.noise_std < 0:
+        numeric = (p.dt, p.position_range, p.rotation_range, p.noise_std, p.change_probability, p.occlusion_probability)
+        if not all(math.isfinite(value) for value in numeric):
+            raise ValueError("prior parameters must be finite")
+        if p.episodes_per_system < 1 or p.dt <= 0 or p.noise_std < 0 or p.position_range <= 0 or p.rotation_range < 0:
             raise ValueError("invalid prior sampling parameters")
         if not 0 < p.train_fraction < 1 or not 0 < p.val_fraction < 1:
             raise ValueError("split fractions must be inside (0, 1)")
@@ -214,22 +221,36 @@ class Config:
                 raise ValueError("prior probabilities must be in [0, 1]")
 
 
+SECTIONS = {"model": ModelConfig, "train": TrainConfig, "prior": PriorConfig}
+
+
 def config_from_dict(raw: dict[str, Any]) -> Config:
-    unknown = set(raw) - {"model", "train", "prior"}
+    unknown = set(raw) - set(SECTIONS)
     if unknown:
         raise ValueError(f"unknown config sections: {sorted(unknown)}")
-    result = Config(
-        ModelConfig(**raw.get("model", {})),
-        TrainConfig(**raw.get("train", {})),
-        PriorConfig(**raw.get("prior", {})),
-    )
+    result = Config(**{name: cls(**raw.get(name, {})) for name, cls in SECTIONS.items()})
     result.validate()
     return result
 
 
-def load_config(path: str | Path) -> Config:
-    with Path(path).open(encoding="utf-8") as stream:
-        raw = yaml.safe_load(stream)
+def _read_yaml(path: Path, seen: tuple[Path, ...] = ()) -> dict[str, Any]:
+    path = path.resolve()
+    if path in seen:
+        raise ValueError(f"config inheritance cycle through {path}")
+    with path.open(encoding="utf-8") as stream:
+        raw = yaml.safe_load(stream) or {}
     if not isinstance(raw, dict):
-        raise ValueError("configuration must be a YAML mapping")
-    return config_from_dict(raw)
+        raise ValueError(f"configuration must be a YAML mapping: {path}")
+    parent = raw.pop("base", None)
+    if parent is None:
+        return raw
+    merged = _read_yaml(path.parent / parent, (*seen, path))
+    for section, values in raw.items():
+        if not isinstance(values, dict):
+            raise ValueError(f"config section {section!r} must be a mapping: {path}")
+        merged.setdefault(section, {}).update(values)
+    return merged
+
+
+def load_config(path: str | Path) -> Config:
+    return config_from_dict(_read_yaml(Path(path)))
