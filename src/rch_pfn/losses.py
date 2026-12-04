@@ -38,41 +38,56 @@ def lowrank_marginal_log_prob(
     return distribution.log_prob(value[selected].float())
 
 
+def camera_frames(evidence: EvidenceBatch) -> Tensor | None:
+    """[B,T] frames whose camera 0 carries pixels (instance masks supervise camera 0)."""
+    if evidence.cameras is None:
+        return None
+    return evidence.cameras.visible(evidence.frame_valid)[:, :, 0]
+
+
+def mask_supervised(output: ModelOutput, evidence: EvidenceBatch, targets: TrainingTargets) -> Tensor:
+    """[B] samples with camera-0 pixels, slot masks and instance-mask targets."""
+    frames = camera_frames(evidence)
+    if frames is None or output.slot_masks is None or targets.cameras is None or targets.cameras.instance_masks is None:
+        return torch.zeros(targets.poses.shape[0], dtype=torch.bool, device=targets.poses.device)
+    return frames.any(1)
+
+
+def _camera_pixels(evidence: EvidenceBatch) -> Tensor:
+    """[B,T,H,W] valid camera-0 pixels of valid frames."""
+    return evidence.cameras.pixel_valid[:, :, 0] & camera_frames(evidence)[..., None, None]
+
+
 @torch.no_grad()
 def match_entities(
     output: ModelOutput, evidence: EvidenceBatch, targets: TrainingTargets, cfg: ModelConfig
 ) -> list[tuple[Tensor, Tensor]]:
-    """Whole-prefix mask assignment; never changes online slot state or input tokens."""
-    b, t, s1, _, p = output.slot_masks.shape
-    grid = int(math.sqrt(p))
-    predicted = output.slot_masks[:, :, : cfg.slots, 0].reshape(b, t, cfg.slots, grid, grid)
-    valid_pixels = (
-        evidence.pixel_valid[:, :, 0]
-        & evidence.frame_valid[..., None, None]
-        & evidence.camera_valid[:, :, 0, None, None]
-    )
-    weights = F.adaptive_avg_pool2d(
-        valid_pixels.float().flatten(0, 1)[:, None], (grid, grid)
-    ).reshape(b, t, grid, grid)
-    masked_masks = targets.instance_masks.float() * valid_pixels[:, :, None]
-    actual = F.adaptive_avg_pool2d(masked_masks.flatten(0, 2)[:, None], (grid, grid)).reshape(
-        b, t, -1, grid, grid
-    )
+    """Slot-object assignment that never changes online slot state or input tokens.
+
+    With camera-0 masks: whole-prefix Dice assignment. Without them the slots are the learned
+    prior, which has no image to bind to, so slot i is assigned object i.
+    """
+    supervised = mask_supervised(output, evidence, targets)
+    if supervised.any():
+        b, t, _, _, p = output.slot_masks.shape
+        grid = int(math.sqrt(p))
+        predicted = output.slot_masks[:, :, : cfg.slots, 0].reshape(b, t, cfg.slots, grid, grid)
+        valid_pixels = _camera_pixels(evidence)
+        weights = F.adaptive_avg_pool2d(valid_pixels.float().flatten(0, 1)[:, None], (grid, grid)).reshape(b, t, grid, grid)
+        masked = targets.cameras.instance_masks.float() * valid_pixels[:, :, None]
+        actual = F.adaptive_avg_pool2d(masked.flatten(0, 2)[:, None], (grid, grid)).reshape(b, t, -1, grid, grid)
     matches = []
-    for i in range(b):
+    for i in range(targets.poses.shape[0]):
         obj = targets.entity_valid[i].nonzero().flatten()
         if obj.numel() > cfg.slots:
             raise ValueError("target objects exceed slot capacity; do not silently truncate")
+        if obj.numel() == 0 or not supervised[i]:
+            matches.append((torch.arange(obj.numel(), device=obj.device), obj))
+            continue
         pred = predicted[i].transpose(0, 1).flatten(1)
         truth = actual[i, :, obj].transpose(0, 1).flatten(1)
         weighted_pred = (predicted[i] * weights[i, :, None]).transpose(0, 1).flatten(1)
-        if obj.numel() == 0:
-            matches.append((obj, obj))
-            continue
-        intersection = pred @ truth.T
-        cost = 1 - (2 * intersection + 1) / (
-            weighted_pred.sum(-1)[:, None] + truth.sum(-1)[None] + 1
-        )
+        cost = 1 - (2 * (pred @ truth.T) + 1) / (weighted_pred.sum(-1)[:, None] + truth.sum(-1)[None] + 1)
         slots_idx, objects_idx = linear_sum_assignment(cost.cpu().numpy())
         matches.append((torch.as_tensor(slots_idx, device=pred.device), obj[objects_idx]))
     return matches
@@ -201,24 +216,18 @@ def prediction_nll(
 ) -> tuple[Tensor, Tensor]:
     if pred is None:
         return belief.logits.sum() * 0, belief.logits.new_zeros(())
-    response = normal_log_prob(
-        pred["response_mean"], pred["response_std"], targets.future_response[:, None]
-    )
+    response = normal_log_prob(pred["response_mean"], pred["response_std"], targets.future_response[:, None])
     valid = targets.future_response_valid
     components = (response * valid[:, None]).sum(-1)
     counts = valid.sum(-1)
-    if appearance_target is not None:
-        visual_ok = targets.future_image_valid.any(-1)
-        appearance = normal_log_prob(
-            pred["appearance_mean"], pred["appearance_std"], appearance_target[:, None]
-        ).sum(-1)
+    if appearance_target is not None and "appearance_mean" in pred:
+        visual_ok = targets.cameras.future_image_valid.any(-1)
+        appearance = normal_log_prob(pred["appearance_mean"], pred["appearance_std"], appearance_target[:, None]).sum(-1)
         components = components + appearance * visual_ok[:, None]
         counts = counts + visual_ok * appearance_target.shape[-1]
     success = -F.binary_cross_entropy_with_logits(
         pred["success_logits"],
-        targets.future_success[:, None]
-        .to(pred["success_logits"].dtype)
-        .expand_as(pred["success_logits"]),
+        targets.future_success[:, None].to(pred["success_logits"].dtype).expand_as(pred["success_logits"]),
         reduction="none",
     )
     components = components + success * targets.future_success_valid[:, None]
@@ -252,59 +261,49 @@ def vision_loss(
     matches,
     cfg: ModelConfig,
 ) -> Tensor:
+    """Segmentation, presence, RGB reconstruction and association, on camera samples only."""
+    supervised = mask_supervised(output, evidence, targets)
+    if not supervised.any():
+        return output.presence_logits.sum() * 0
     b, t, _, _, p = output.slot_masks.shape
     grid = int(math.sqrt(p))
-    valid_pixels = (
-        evidence.pixel_valid[:, :, 0]
-        & evidence.frame_valid[..., None, None]
-        & evidence.camera_valid[:, :, 0, None, None]
-    )
-    pixel_weight = F.adaptive_avg_pool2d(
-        valid_pixels.float().flatten(0, 1)[:, None], (grid, grid)
-    ).reshape(b, t, p)
-    masked_masks = targets.instance_masks.float() * valid_pixels[:, :, None]
-    truth = F.adaptive_avg_pool2d(masked_masks.flatten(0, 2)[:, None], (grid, grid)).reshape(
-        b, t, -1, p
-    )
+    frames = camera_frames(evidence)
+    valid_pixels = _camera_pixels(evidence)
+    pixel_weight = F.adaptive_avg_pool2d(valid_pixels.float().flatten(0, 1)[:, None], (grid, grid)).reshape(b, t, p)
+    masked = targets.cameras.instance_masks.float() * valid_pixels[:, :, None]
+    truth = F.adaptive_avg_pool2d(masked.flatten(0, 2)[:, None], (grid, grid)).reshape(b, t, -1, p)
     truth = truth / pixel_weight[:, :, None].clamp_min(1e-8)
     pred = output.slot_masks[:, :, :, 0].clamp_min(1e-8)
     desired = torch.zeros_like(pred)
     presence = torch.zeros_like(output.presence_logits)
     for i, (slots, objects) in enumerate(matches):
-        desired[i, :, slots] = truth[i, :, objects]
-        presence[i, :, slots] = targets.visibility[i, :, objects].float()
+        if supervised[i]:
+            desired[i, :, slots] = truth[i, :, objects]
+            presence[i, :, slots] = targets.cameras.visibility[i, :, objects].float()
     desired[:, :, -1] = (1 - desired[:, :, :-1].sum(2)).clamp_min(0)
     # Instance masks describe a visible partition. Reject overlapping labels.
     if (desired.sum(2) > 1.001).any():
         raise ValueError("instance supervision must use non-overlapping visible masks")
-    segmentation = (
-        -(desired * pred.log()).sum(2) * pixel_weight
-    ).sum() / pixel_weight.sum().clamp_min(1)
-    fv = evidence.frame_valid[..., None].expand_as(presence)
+    segmentation = (-(desired * pred.log()).sum(2) * pixel_weight).sum() / pixel_weight.sum().clamp_min(1)
+    seen = frames[..., None].expand_as(presence)
     presence_loss = (
-        F.binary_cross_entropy_with_logits(output.presence_logits, presence, reduction="none") * fv
-    ).sum() / fv.sum().clamp_min(1)
-    valid_rgb = (
-        evidence.pixel_valid
-        & evidence.camera_valid[..., None, None]
-        & evidence.frame_valid[..., None, None, None]
-    ).unsqueeze(3)
-    reconstruction = ((output.reconstruction - evidence.images).square() * valid_rgb).sum()
-    reconstruction = reconstruction / (valid_rgb.sum() * 3).clamp_min(1)
+        F.binary_cross_entropy_with_logits(output.presence_logits, presence, reduction="none") * seen
+    ).sum() / seen.sum().clamp_min(1)
+    cameras = evidence.cameras
+    valid_rgb = (cameras.pixel_valid & cameras.camera_valid[..., None, None] & evidence.frame_valid[..., None, None, None]).unsqueeze(3)
+    reconstruction = ((output.reconstruction - cameras.images).square() * valid_rgb).sum() / (valid_rgb.sum() * 3).clamp_min(1)
     association_terms = []
     for i, (slots, objects) in enumerate(matches):
+        if not supervised[i]:
+            continue
         for time in range(1, t):
-            if not evidence.frame_valid[i, time] or not evidence.frame_valid[i, time - 1]:
+            if not frames[i, time] or not frames[i, time - 1]:
                 continue
-            visible = targets.visibility[i, time, objects].bool()
+            visible = targets.cameras.visibility[i, time, objects].bool()
             if visible.any():
-                previous_visible = targets.visibility[i, time - 1, objects].bool()
+                previous_visible = targets.cameras.visibility[i, time - 1, objects].bool()
                 labels = torch.where(previous_visible, slots, cfg.slots)
-                association_terms.append(
-                    F.cross_entropy(
-                        output.association_logits[i, time, slots[visible]], labels[visible]
-                    )
-                )
+                association_terms.append(F.cross_entropy(output.association_logits[i, time, slots[visible]], labels[visible]))
     association = torch.stack(association_terms).mean() if association_terms else segmentation * 0
     return segmentation + presence_loss + reconstruction + association
 
@@ -316,31 +315,29 @@ def geometry_loss(
     matches,
     cfg: ModelConfig,
 ) -> tuple[Tensor, int]:
-    if targets.image_points is None or targets.image_points_valid is None:
+    """Reprojection of predicted object positions onto labeled camera-0 image points."""
+    cameras = targets.cameras
+    frames = camera_frames(evidence)
+    if cameras is None or cameras.image_points is None or frames is None:
         return belief.logits.sum() * 0, 0
     terms = []
     scale = scales(cfg, belief.mean.device)
     for b, (slots, objects) in enumerate(matches):
         latest = evidence.frame_valid[b].nonzero()[-1, 0]
-        if not evidence.metric_valid[b] or not evidence.camera_valid[b, latest, 0]:
+        if not evidence.metric_valid[b] or not frames[b, latest]:
             continue
-        calibration = evidence.calibration[b, latest, 0]
-        intrinsic = calibration[:9].reshape(3, 3)
-        camera_to_base = calibration[9:].reshape(4, 4)
-        base_to_camera = torch.linalg.inv(camera_to_base)
-        ok = targets.image_points_valid[b, objects]
+        ok = cameras.image_points_valid[b, objects]
         if not ok.any():
             continue
+        calibration = evidence.cameras.calibration[b, latest, 0]
+        intrinsic = calibration[:9].reshape(3, 3)
+        base_to_camera = torch.linalg.inv(calibration[9:].reshape(4, 4))
         points = belief.mean[b, :, slots[ok], :3] * scale[:3]
         cam = points @ base_to_camera[:3, :3].T + base_to_camera[:3, 3]
         image = cam @ intrinsic.T
         projected = image[..., :2] / image[..., 2:].clamp_min(1e-5)
         # Auxiliary reprojection score in normalized image units, mode mixture preserved.
-        error = (
-            ((projected - targets.image_points[b, objects[ok]]) / cfg.image_size)
-            .square()
-            .sum((-1, -2))
-        )
+        error = ((projected - cameras.image_points[b, objects[ok]]) / cfg.image_size).square().sum((-1, -2))
         error = error + (cam[..., 2] <= 0).float().sum(-1) * 100
         terms.append(-mixture_log_prob(belief.logits[b], -error) / ok.sum())
     return (torch.stack(terms).mean(), len(terms)) if terms else (belief.logits.sum() * 0, 0)

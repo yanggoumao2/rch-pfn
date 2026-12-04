@@ -1,0 +1,4 @@
+# Joint states, commands and forward-kinematics base/hand poses only.
+base: base.yaml
+model:
+  recorder_policy: deployable

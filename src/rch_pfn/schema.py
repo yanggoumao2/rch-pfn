@@ -1,218 +1,281 @@
-"""Sensor-only model inputs and separately typed privileged training targets."""
+"""The data contract: sensor-only model inputs and separately typed training targets.
+
+Every tensor field declares its kind (``bool``, ``int``, ``float`` or ``rgb``) and whether its
+first non-batch axis is evidence time. Storage, batching, slicing and validation all read these
+declarations, so the field list exists exactly once.
+
+Input groups:
+  core      always present: proprioception, commands, timing, task, FK base/hand anchors.
+  cameras   optional, all-or-none: RGB, pixel/camera masks, calibration.
+  recorder  simulator-only channels, present iff the input policy exposes any (config.py).
+Targets: core supervision plus optional image-space label groups (segmentation, next frame,
+image points), each present only where it was actually labeled.
+"""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, replace
+from dataclasses import Field, dataclass, field, fields, replace
+from typing import Any, Iterator
 
 import torch
 from torch import Tensor
 
-from .config import ModelConfig
+from .config import RECORDER_POLICY_CHANNELS, ModelConfig
+
+KINDS = ("bool", "int", "float", "rgb")
+TORCH_DTYPES = {"bool": torch.bool, "int": torch.long, "float": torch.float32, "rgb": torch.float32}
+
+
+def tensor(kind: str, *, time: bool = False, group: str | None = None) -> Any:
+    """Declare a tensor field. ``group`` marks an optional set supplied all-or-none."""
+    if kind not in KINDS:
+        raise ValueError(f"unknown field kind {kind!r}")
+    metadata = {"kind": kind, "time": time, "group": group}
+    return field(default=None, metadata=metadata) if group else field(metadata=metadata)
+
+
+def nested() -> Any:
+    return field(default=None, metadata={"nested": True})
+
+
+def tensor_fields(cls) -> Iterator[Field]:
+    return (f for f in fields(cls) if "kind" in f.metadata)
+
+
+def groups(cls) -> dict[str, tuple[str, ...]]:
+    result: dict[str, list[str]] = {}
+    for f in tensor_fields(cls):
+        if f.metadata["group"]:
+            result.setdefault(f.metadata["group"], []).append(f.name)
+    return {name: tuple(members) for name, members in result.items()}
 
 
 class TensorRecord:
+    """Dataclass mixin: device transfer and time slicing driven by the field declarations."""
+
     def to(self, device: str | torch.device):
-        return replace(
-            self,
-            **{
-                f.name: getattr(self, f.name).to(device)
-                if isinstance(getattr(self, f.name), (Tensor, TensorRecord))
-                else getattr(self, f.name)
-                for f in fields(self)
-                if isinstance(getattr(self, f.name), (Tensor, TensorRecord))
-            },
-        )
+        updates = {}
+        for f in fields(self):
+            value = getattr(self, f.name)
+            if isinstance(value, (Tensor, TensorRecord)):
+                updates[f.name] = value.to(device)
+        return replace(self, **updates)
+
+    def select_time(self, keep: Tensor):
+        """Keep evidence frames ``keep`` (index tensor) on every time-axis field."""
+        updates = {}
+        for f in fields(self):
+            value = getattr(self, f.name)
+            if value is None:
+                continue
+            if f.metadata.get("nested"):
+                updates[f.name] = value.select_time(keep)
+            elif f.metadata.get("time"):
+                updates[f.name] = value[:, keep]
+        return replace(self, **updates)
+
+    def check_fields(self, shapes: dict[str, tuple[int | None, ...]], batch: int, prefix: str) -> None:
+        for name, groups_members in groups(type(self)).items():
+            present = [getattr(self, member) is not None for member in groups_members]
+            if any(present) and not all(present):
+                raise ValueError(f"{prefix}{name} fields must be supplied together: {groups_members}")
+        for f in tensor_fields(type(self)):
+            value = getattr(self, f.name)
+            if value is None:
+                if not f.metadata["group"]:
+                    raise ValueError(f"{prefix}{f.name} is required")
+                continue
+            expected = (batch, *shapes[f.name])
+            if value.ndim != len(expected) or any(
+                size is not None and actual != size for actual, size in zip(value.shape, expected)
+            ):
+                raise ValueError(f"{prefix}{f.name}: expected {expected}, got {tuple(value.shape)}")
+            if value.dtype != TORCH_DTYPES[f.metadata["kind"]]:
+                raise ValueError(f"{prefix}{f.name} must be {f.metadata['kind']}, got {value.dtype}")
+            if value.is_floating_point() and not torch.isfinite(value).all():
+                raise ValueError(f"{prefix}{f.name} contains nonfinite values; use masks, not NaN")
+            if f.metadata["kind"] == "rgb" and value.numel() and (value.min() < 0 or value.max() > 1):
+                raise ValueError(f"{prefix}{f.name} RGB values must be in [0, 1]")
 
 
 @dataclass
-class RecorderEvidenceBatch(TensorRecord):
-    """Normalized LabUtopia recorder channels aligned to the model frame window."""
+class CameraEvidence(TensorRecord):
+    images: Tensor = tensor("rgb", time=True)  # [B,T,C,3,H,W]
+    pixel_valid: Tensor = tensor("bool", time=True)  # [B,T,C,H,W]
+    camera_valid: Tensor = tensor("bool", time=True)  # [B,T,C]
+    calibration: Tensor = tensor("float", time=True)  # [B,T,C,25]: K (9) + camera-to-base (16)
 
-    body_positions: Tensor
-    body_orientations_wxyz: Tensor
-    body_valid: Tensor
-    joint_positions: Tensor
-    joint_velocities: Tensor
-    joint_targets: Tensor
-    applied_targets: Tensor
-    joint_valid: Tensor
-    contact_force_base: Tensor
-    contact_normal_force: Tensor
-    contact_count: Tensor
-    contact_valid: Tensor
-    contact_points_base: Tensor
-    contact_normals_base: Tensor
-    contact_separations: Tensor
-    contact_point_valid: Tensor
-    phase_ids: Tensor
-    phase_valid: Tensor
-    sample_time: Tensor
-    sample_valid: Tensor
-    trace_times: Tensor | None = None
-    trace_body_positions: Tensor | None = None
-    trace_body_orientations_wxyz: Tensor | None = None
-    trace_valid: Tensor | None = None
+    def visible(self, frame_valid: Tensor) -> Tensor:
+        """[B,T,C] frames that actually carry pixels."""
+        return self.camera_valid & frame_valid[..., None] & self.pixel_valid.flatten(-2).any(-1)
 
-    def validate(self, cfg: ModelConfig, batch_size: int, frame_count: int) -> None:
-        b, t = batch_size, frame_count
-        expected = {
-            "body_positions": (b, t, cfg.recorder_body_count, 3),
-            "body_orientations_wxyz": (b, t, cfg.recorder_body_count, 4),
-            "body_valid": (b, t, cfg.recorder_body_count),
-            "joint_positions": (b, t, cfg.recorder_joint_count),
-            "joint_velocities": (b, t, cfg.recorder_joint_count),
-            "joint_targets": (b, t, cfg.recorder_joint_count),
-            "applied_targets": (b, t, cfg.recorder_joint_count),
-            "joint_valid": (b, t, cfg.recorder_joint_count),
-            "contact_force_base": (b, t, cfg.recorder_contact_pairs, 3),
-            "contact_normal_force": (b, t, cfg.recorder_contact_pairs),
-            "contact_count": (b, t, cfg.recorder_contact_pairs),
-            "contact_valid": (b, t, cfg.recorder_contact_pairs),
-            "contact_points_base": (
-                b, t, cfg.recorder_contact_pairs, cfg.recorder_contact_points, 3
-            ),
-            "contact_normals_base": (
-                b, t, cfg.recorder_contact_pairs, cfg.recorder_contact_points, 3
-            ),
-            "contact_separations": (
-                b, t, cfg.recorder_contact_pairs, cfg.recorder_contact_points
-            ),
-            "contact_point_valid": (
-                b, t, cfg.recorder_contact_pairs, cfg.recorder_contact_points
-            ),
-            "phase_ids": (b, t),
-            "phase_valid": (b, t),
-            "sample_time": (b, t),
-            "sample_valid": (b, t),
-        }
-        for name, shape in expected.items():
-            value = getattr(self, name)
-            if tuple(value.shape) != shape:
-                raise ValueError(f"recorder.{name}: expected {shape}, got {tuple(value.shape)}")
-        for name in (
-            "body_valid", "joint_valid", "contact_valid", "contact_point_valid",
-            "phase_valid", "sample_valid",
-        ):
-            if getattr(self, name).dtype != torch.bool:
-                raise ValueError(f"recorder.{name} must be boolean")
-        if self.phase_ids.dtype != torch.long or self.contact_count.dtype != torch.long:
-            raise ValueError("recorder categorical/count fields must be int64")
-        if (self.contact_count < 0).any():
-            raise ValueError("recorder.contact_count cannot be negative")
-        if cfg.recorder_policy == "deployable":
-            privileged_masks = [
-                self.body_valid.any(),
-                self.contact_valid.any(),
-                self.contact_point_valid.any(),
-                self.phase_valid.any(),
-            ]
-            if self.trace_valid is not None:
-                privileged_masks.append(self.trace_valid.any())
-            if any(bool(mask) for mask in privileged_masks):
-                raise ValueError(
-                    "deployable recorder policy forbids simulator body, contact, phase, and trace inputs"
-                )
-        if cfg.recorder_policy == "sim_force":
-            # The tube is the last body in the canonical recorder order; its pose defines the label.
-            tube_visible = self.body_valid[..., -1].any()
-            trace_visible = self.trace_valid is not None and self.trace_valid.any()
-            if bool(tube_visible) or bool(trace_visible):
-                raise ValueError("sim_force recorder policy forbids tube pose and hand/tube trace inputs")
-        for field in fields(self):
-            value = getattr(self, field.name)
-            if isinstance(value, Tensor) and value.is_floating_point() and not torch.isfinite(value).all():
-                raise ValueError(f"recorder.{field.name} contains nonfinite values")
+    def validate(self, cfg: ModelConfig, b: int, t: int) -> None:
+        c = self.images.shape[2] if self.images.ndim == 6 else 0
+        if not 1 <= c <= cfg.max_cameras:
+            raise ValueError("camera count must be in [1, model.max_cameras]")
+        h = cfg.image_size
+        self.check_fields(
+            {
+                "images": (t, c, 3, h, h),
+                "pixel_valid": (t, c, h, h),
+                "camera_valid": (t, c),
+                "calibration": (t, c, 25),
+            },
+            b,
+            "cameras.",
+        )
+
+
+# Recorder channel -> the validity masks that expose it. A policy hides a channel by keeping
+# these masks false (the importer also zeroes the values; raw sources stay in the archive).
+RECORDER_CHANNEL_MASKS = {
+    "body": ("body_valid",),
+    "contact": ("contact_valid", "contact_point_valid"),
+    "phase": ("phase_valid",),
+    "trace": ("trace_valid",),
+}
+
+
+def hidden_channel_leaks(masks: dict[str, Any], policy: str) -> list[str]:
+    """Mask names that expose a channel the policy hides. Works for tensors and arrays."""
+    allowed = RECORDER_POLICY_CHANNELS[policy]
+    return [
+        name
+        for channel, names in RECORDER_CHANNEL_MASKS.items()
+        if channel not in allowed
+        for name in names
+        if masks.get(name) is not None and bool(masks[name].any())
+    ]
+
+
+@dataclass
+class RecorderEvidence(TensorRecord):
+    """Simulator-only channels aligned to the evidence frames, in the initial robot-base frame."""
+
+    body_positions: Tensor = tensor("float", time=True)  # [B,T,Nb,3] object bodies
+    body_orientations_wxyz: Tensor = tensor("float", time=True)  # [B,T,Nb,4]
+    body_valid: Tensor = tensor("bool", time=True)  # [B,T,Nb]
+    contact_force_base: Tensor = tensor("float", time=True)  # [B,T,P,3]
+    contact_normal_force: Tensor = tensor("float", time=True)  # [B,T,P]
+    contact_count: Tensor = tensor("int", time=True)  # [B,T,P]
+    contact_valid: Tensor = tensor("bool", time=True)  # [B,T,P]
+    contact_points_base: Tensor = tensor("float", time=True)  # [B,T,P,K,3]
+    contact_normals_base: Tensor = tensor("float", time=True)  # [B,T,P,K,3]
+    contact_separations: Tensor = tensor("float", time=True)  # [B,T,P,K]
+    contact_point_valid: Tensor = tensor("bool", time=True)  # [B,T,P,K]
+    phase_ids: Tensor = tensor("int", time=True)  # [B,T]
+    phase_valid: Tensor = tensor("bool", time=True)  # [B,T]
+    # High-rate hand/tube trace on its own clock (not the evidence frame axis).
+    trace_times: Tensor | None = tensor("float", group="trace")  # [B,H]
+    trace_body_positions: Tensor | None = tensor("float", group="trace")  # [B,H,2,3]
+    trace_body_orientations_wxyz: Tensor | None = tensor("float", group="trace")  # [B,H,2,4]
+    trace_valid: Tensor | None = tensor("bool", group="trace")  # [B,H]
+
+    def validate(self, cfg: ModelConfig, b: int, t: int, timestamps: Tensor, query_time: Tensor) -> None:
+        nb, p, k = cfg.recorder_body_count, cfg.recorder_contact_pairs, cfg.recorder_contact_points
+        h = self.trace_times.shape[1] if self.trace_times is not None else 0
+        self.check_fields(
+            {
+                "body_positions": (t, nb, 3),
+                "body_orientations_wxyz": (t, nb, 4),
+                "body_valid": (t, nb),
+                "contact_force_base": (t, p, 3),
+                "contact_normal_force": (t, p),
+                "contact_count": (t, p),
+                "contact_valid": (t, p),
+                "contact_points_base": (t, p, k, 3),
+                "contact_normals_base": (t, p, k, 3),
+                "contact_separations": (t, p, k),
+                "contact_point_valid": (t, p, k),
+                "phase_ids": (t,),
+                "phase_valid": (t,),
+                "trace_times": (h,),
+                "trace_body_positions": (h, 2, 3),
+                "trace_body_orientations_wxyz": (h, 2, 4),
+                "trace_valid": (h,),
+            },
+            b,
+            "recorder.",
+        )
+        leaks = hidden_channel_leaks({f.name: getattr(self, f.name) for f in fields(self)}, cfg.recorder_policy)
+        if leaks:
+            raise ValueError(f"recorder policy {cfg.recorder_policy} hides {leaks}")
+        if (self.contact_count < 0).any() or (self.contact_count > k).any():
+            raise ValueError("recorder.contact_count outside [0, recorder_contact_points]")
+        if (self.contact_point_valid & ~self.contact_valid[..., None]).any():
+            raise ValueError("contact points cannot be valid when their contact pair is missing")
+        if (self.contact_valid & (self.contact_point_valid.sum(-1) != self.contact_count)).any():
+            raise ValueError("valid contact point count disagrees with contact_count")
+        if (self.phase_ids < 0).any() or (self.phase_ids >= 64).any():
+            raise ValueError("phase IDs must be in [0, 64)")
         if self.trace_times is not None:
-            if self.trace_body_positions is None or self.trace_body_orientations_wxyz is None:
-                raise ValueError("recorder trace fields must be supplied as a complete group")
-            if self.trace_valid is None:
-                raise ValueError("recorder.trace_valid is required with trace fields")
-            h = self.trace_times.shape[1]
-            trace_shapes = {
-                "trace_times": (b, h),
-                "trace_body_positions": (b, h, 2, 3),
-                "trace_body_orientations_wxyz": (b, h, 2, 4),
-                "trace_valid": (b, h),
-            }
-            for name, shape in trace_shapes.items():
-                if tuple(getattr(self, name).shape) != shape:
-                    raise ValueError(f"recorder.{name}: expected {shape}")
-            if self.trace_valid.dtype != torch.bool:
-                raise ValueError("recorder.trace_valid must be boolean")
             if cfg.recorder_trace_frames and h > cfg.recorder_trace_frames:
                 raise ValueError("recorder trace exceeds configured capacity")
             for row in range(b):
                 times = self.trace_times[row, self.trace_valid[row]]
-                if times.numel() and (times[1:] < times[:-1]).any():
+                if (times[1:] < times[:-1]).any():
                     raise ValueError("recorder trace must be chronological")
+                if (times > query_time[row]).any():
+                    raise ValueError("future recorder trace sample in current-state evidence")
 
 
 @dataclass
 class EvidenceBatch(TensorRecord):
-    images: Tensor
-    pixel_valid: Tensor
-    frame_valid: Tensor
-    camera_valid: Tensor
-    timestamps: Tensor
-    arrival_times: Tensor
-    query_time: Tensor
-    actions: Tensor
-    robots: Tensor
-    calibration: Tensor
-    task: Tensor
-    observed_results: Tensor
-    result_valid: Tensor
-    segment_ids: Tensor
-    anchor_poses: Tensor
-    metric_valid: Tensor
-    source_ids: Tensor
-    reference_version: Tensor
-    recorder: RecorderEvidenceBatch | None = None
+    frame_valid: Tensor = tensor("bool", time=True)  # [B,T]
+    timestamps: Tensor = tensor("float", time=True)  # [B,T] exposure time
+    arrival_times: Tensor = tensor("float", time=True)  # [B,T]
+    query_time: Tensor = tensor("float")  # [B]
+    actions: Tensor = tensor("float", time=True)  # [B,T,action_dim] commanded targets
+    robots: Tensor = tensor("float", time=True)  # [B,T,robot_dim] measured proprioception
+    task: Tensor = tensor("float")  # [B,task_dim]
+    observed_results: Tensor = tensor("float", time=True)  # [B,T,outcome_dim]
+    result_valid: Tensor = tensor("bool", time=True)  # [B,T,outcome_dim]
+    segment_ids: Tensor = tensor("int", time=True)  # [B,T]
+    anchor_poses: Tensor = tensor("float", time=True)  # [B,T,2,4,4] base and hand (FK)
+    metric_valid: Tensor = tensor("bool")  # [B]
+    source_ids: Tensor = tensor("int", time=True)  # [B,T]
+    reference_version: Tensor = tensor("int")  # [B]
+    cameras: CameraEvidence | None = nested()
+    recorder: RecorderEvidence | None = nested()
+
+    @property
+    def batch_size(self) -> int:
+        return self.frame_valid.shape[0]
 
     def validate(self, cfg: ModelConfig) -> None:
-        if self.images.ndim != 6:
-            raise ValueError("images must have shape [B,T,C,3,H,W]")
-        b, t, c, channels, h, w = self.images.shape
-        if min(b, t, c) < 1 or channels != 3 or h != cfg.image_size or w != h:
-            raise ValueError("image shape does not match configuration")
-        if t > cfg.max_frames or c > cfg.max_cameras:
+        if self.frame_valid.ndim != 2:
+            raise ValueError("frame_valid must have shape [B,T]")
+        b, t = self.frame_valid.shape
+        if min(b, t) < 1 or t > cfg.max_frames:
             raise ValueError("evidence capacity exceeded; explicitly select a causal window")
-        shapes = {
-            "pixel_valid": (b, t, c, h, w),
-            "frame_valid": (b, t),
-            "camera_valid": (b, t, c),
-            "timestamps": (b, t),
-            "arrival_times": (b, t),
-            "query_time": (b,),
-            "actions": (b, t, cfg.action_dim),
-            "robots": (b, t, cfg.robot_dim),
-            "calibration": (b, t, c, 25),
-            "task": (b, cfg.task_dim),
-            "observed_results": (b, t, cfg.outcome_dim),
-            "result_valid": (b, t, cfg.outcome_dim),
-            "segment_ids": (b, t),
-            "anchor_poses": (b, t, 2, 4, 4),
-            "metric_valid": (b,),
-            "source_ids": (b, t),
-            "reference_version": (b,),
-        }
-        for name, expected in shapes.items():
-            value = getattr(self, name)
-            if tuple(value.shape) != expected:
-                raise ValueError(f"{name}: expected {expected}, got {tuple(value.shape)}")
-        bool_fields = ("pixel_valid", "frame_valid", "camera_valid", "metric_valid", "result_valid")
-        for name in bool_fields:
-            if getattr(self, name).dtype != torch.bool:
-                raise ValueError(f"{name} must be boolean")
-        for name in ("segment_ids", "source_ids", "reference_version"):
-            if getattr(self, name).dtype != torch.long:
-                raise ValueError(f"{name} must be int64")
-        for f in fields(self):
-            value = getattr(self, f.name)
-            if isinstance(value, Tensor) and value.is_floating_point() and not torch.isfinite(value).all():
-                raise ValueError(f"{f.name} contains nonfinite values; use masks, not NaN")
-        if self.images.min() < 0 or self.images.max() > 1:
-            raise ValueError("RGB images must be in [0,1]")
+        self.check_fields(
+            {
+                "frame_valid": (t,),
+                "timestamps": (t,),
+                "arrival_times": (t,),
+                "query_time": (),
+                "actions": (t, cfg.action_dim),
+                "robots": (t, cfg.robot_dim),
+                "task": (cfg.task_dim,),
+                "observed_results": (t, cfg.outcome_dim),
+                "result_valid": (t, cfg.outcome_dim),
+                "segment_ids": (t,),
+                "anchor_poses": (t, 2, 4, 4),
+                "metric_valid": (),
+                "source_ids": (t,),
+                "reference_version": (),
+            },
+            b,
+            "",
+        )
+        if self.cameras is not None:
+            if not cfg.vision:
+                raise ValueError("camera evidence requires model.vision=true")
+            self.cameras.validate(cfg, b, t)
+        if (self.recorder is not None) != cfg.recorder_enabled:
+            raise ValueError(f"recorder_policy {cfg.recorder_policy} requires recorder evidence iff it exposes channels")
+        if self.recorder is not None:
+            self.recorder.validate(cfg, b, t, self.timestamps, self.query_time)
         valid = self.frame_valid
         if not valid.any(-1).all():
             raise ValueError("each item needs at least one observed frame")
@@ -231,56 +294,120 @@ class EvidenceBatch(TensorRecord):
                 raise ValueError("duplicate observation source; deduplicate latest/context")
             if segments.min() < 0 or segments.max() >= cfg.max_segments:
                 raise ValueError("segment index out of configured bounds")
-            has_visual = (
-                self.camera_valid[row, valid[row]]
-                & self.pixel_valid[row, valid[row]].flatten(-2).any(-1)
-            ).any()
-            has_recorder = self.recorder is not None and self.recorder.sample_valid[row].any()
-            if not has_visual and not has_recorder:
-                raise ValueError("each item needs at least one valid visual observation")
-        if self.recorder is not None:
-            self.recorder.validate(cfg, b, t)
-            if (self.recorder.sample_valid & ~self.frame_valid).any():
-                raise ValueError("recorder sample_valid cannot exceed evidence frame_valid")
-            aligned = self.recorder.sample_valid & self.frame_valid
-            if not torch.allclose(
-                self.recorder.sample_time[aligned], self.timestamps[aligned], rtol=0, atol=1e-5
-            ):
-                raise ValueError("recorder samples must be aligned to evidence timestamps")
-            if ((self.recorder.sample_time > self.query_time[:, None]) & self.recorder.sample_valid).any():
-                raise ValueError("future recorder sample in current-state evidence")
-            if self.recorder.sample_valid.shape != self.frame_valid.shape:
-                raise ValueError("recorder frames must be aligned to the evidence frame axis")
-            if self.recorder.trace_times is not None and (
-                (self.recorder.trace_times > self.query_time[:, None]) & self.recorder.trace_valid
-            ).any():
-                raise ValueError("future recorder trace sample in current-state evidence")
+
+
+@dataclass
+class CameraTargets(TensorRecord):
+    """Image-space supervision. Each group exists only where that label was produced."""
+
+    instance_masks: Tensor | None = tensor("bool", time=True, group="segmentation")  # [B,T,N,H,W] camera 0
+    visibility: Tensor | None = tensor("float", time=True, group="segmentation")  # [B,T,N] visible fraction
+    future_image: Tensor | None = tensor("rgb", group="future")  # [B,C,3,H,W] next frame
+    future_image_valid: Tensor | None = tensor("bool", group="future")  # [B,C]
+    image_points: Tensor | None = tensor("float", group="image_points")  # [B,N,2] camera-0 pixels
+    image_points_valid: Tensor | None = tensor("bool", group="image_points")  # [B,N]
+
+    def validate(self, cfg: ModelConfig, b: int, t: int, n: int) -> None:
+        h = cfg.image_size
+        c = self.future_image.shape[1] if self.future_image is not None and self.future_image.ndim == 5 else None
+        self.check_fields(
+            {
+                "instance_masks": (t, n, h, h),
+                "visibility": (t, n),
+                "future_image": (c, 3, h, h),
+                "future_image_valid": (c,),
+                "image_points": (n, 2),
+                "image_points_valid": (n,),
+            },
+            b,
+            "target.cameras.",
+        )
+        if all(getattr(self, f.name) is None for f in tensor_fields(type(self))):
+            raise ValueError("target.cameras must hold at least one label group")
+        if self.visibility is not None and self.visibility.numel() and (self.visibility.min() < 0 or self.visibility.max() > 1):
+            raise ValueError("visibility must be a fraction in [0, 1]")
 
 
 @dataclass
 class TrainingTargets(TensorRecord):
-    poses: Tensor
-    pose_valid: Tensor
-    instance_masks: Tensor
-    entity_valid: Tensor
-    visibility: Tensor
-    change_times: Tensor
-    change_valid: Tensor
-    future_actions: Tensor
-    future_response: Tensor
-    future_response_valid: Tensor
-    future_image: Tensor
-    future_image_valid: Tensor
-    future_success: Tensor
-    future_success_valid: Tensor
-    equivalent_poses: Tensor | None = None
-    equivalent_valid: Tensor | None = None
-    image_points: Tensor | None = None  # [B,N,2], reference origin pixels, camera 0
-    image_points_valid: Tensor | None = None  # [B,N], never inferred from mask centroid
-    relation_relevance: Tensor | None = None  # [B,N,N], measured intervention/task target [0,1]
-    relation_relevance_valid: Tensor | None = None
-    contact_states: Tensor | None = None  # [B,N,N], 0 unknown / 1 no / 2 yes
-    contact_valid: Tensor | None = None
+    poses: Tensor = tensor("float")  # [B,N,6] xyz + rotvec, robot base frame
+    pose_valid: Tensor = tensor("bool")  # [B,N,6]
+    entity_valid: Tensor = tensor("bool")  # [B,N]
+    change_times: Tensor = tensor("int")  # [B,N,N] 0 none, 1 before window, 2+ window bin
+    change_valid: Tensor = tensor("bool")  # [B,N,N]
+    future_actions: Tensor = tensor("float")  # [B,action_dim]
+    future_response: Tensor = tensor("float")  # [B,robot_dim]
+    future_response_valid: Tensor = tensor("bool")  # [B,robot_dim]
+    future_success: Tensor = tensor("float")  # [B] in [0, 1]
+    future_success_valid: Tensor = tensor("bool")  # [B]
+    equivalent_poses: Tensor | None = tensor("float", group="equivalent")  # [B,L,N,6]
+    equivalent_valid: Tensor | None = tensor("bool", group="equivalent")  # [B,L]
+    relation_relevance: Tensor | None = tensor("float", group="relevance")  # [B,N,N] in [0,1]
+    relation_relevance_valid: Tensor | None = tensor("bool", group="relevance")
+    contact_states: Tensor | None = tensor("int", group="contact")  # [B,N,N] 0 unknown/1 no/2 yes
+    contact_valid: Tensor | None = tensor("bool", group="contact")
+    cameras: CameraTargets | None = nested()
+
+    def validate(self, cfg: ModelConfig, t: int) -> None:
+        if self.poses.ndim != 3:
+            raise ValueError("poses must have shape [B,N,6]")
+        b, n = self.poses.shape[:2]
+        if not 1 <= n <= cfg.slots:
+            raise ValueError("target object count must be in [1, model.slots]")
+        self.check_fields(
+            {
+                "poses": (n, 6),
+                "pose_valid": (n, 6),
+                "entity_valid": (n,),
+                "change_times": (n, n),
+                "change_valid": (n, n),
+                "future_actions": (cfg.action_dim,),
+                "future_response": (cfg.robot_dim,),
+                "future_response_valid": (cfg.robot_dim,),
+                "future_success": (),
+                "future_success_valid": (),
+                "equivalent_poses": (None, n, 6),
+                "equivalent_valid": (None,),
+                "relation_relevance": (n, n),
+                "relation_relevance_valid": (n, n),
+                "contact_states": (n, n),
+                "contact_valid": (n, n),
+            },
+            b,
+            "target.",
+        )
+        if self.cameras is not None:
+            self.cameras.validate(cfg, b, t, n)
+        entity = self.entity_valid
+        pair = entity[:, :, None] & entity[:, None, :]
+        if (self.pose_valid & ~entity[..., None]).any():
+            raise ValueError("padded entities cannot have valid pose coordinates")
+        if (self.change_valid & ~pair).any():
+            raise ValueError("change_valid refers to a padded entity")
+        if self.change_valid.diagonal(dim1=1, dim2=2).any():
+            raise ValueError("self-relations cannot have change labels")
+        if (self.change_times < 0).any() or (self.change_times > cfg.time_bins + 1).any():
+            raise ValueError("change_times outside [0, time_bins + 1]")
+        if (self.future_success < 0).any() or (self.future_success > 1).any():
+            raise ValueError("future_success must be in [0, 1]")
+        if self.relation_relevance is not None:
+            if (self.relation_relevance_valid & ~pair).any():
+                raise ValueError("relation_relevance_valid refers to a padded entity")
+            if self.relation_relevance.numel() and (
+                self.relation_relevance.min() < 0 or self.relation_relevance.max() > 1
+            ):
+                raise ValueError("relation_relevance must be in [0, 1]")
+        if self.contact_states is not None:
+            if (self.contact_valid & ~pair).any():
+                raise ValueError("contact_valid refers to a padded entity")
+            if (self.contact_states < 0).any() or (self.contact_states > 2).any():
+                raise ValueError("contact_states must use 0=unknown, 1=no, 2=yes")
+            if (self.contact_valid & (self.contact_states == 0)).any():
+                raise ValueError("valid contact annotations cannot use the unknown state")
+        cameras = self.cameras
+        if cameras is not None and cameras.image_points_valid is not None:
+            if (cameras.image_points_valid & ~entity).any():
+                raise ValueError("image_points_valid refers to a padded entity")
 
 
 @dataclass
@@ -306,13 +433,16 @@ class ModelOutput:
     first: JointBelief
     final: JointBelief
     edge_index: Tensor
-    slot_masks: Tensor  # [B,T,S+1,C,P], includes background
     presence_logits: Tensor  # [B,T,S]
     association_logits: Tensor  # [B,T,S,S+1], last=new/unmatched
-    reconstruction: Tensor  # [B,T,C,3,H,W]
     background: Tensor  # [B,D]
-    read_bias: Tensor | None  # [B,K,E,L]
-    reconstruction_error: Tensor | None  # [B,K,E,L]
     evidence_mask: Tensor  # [B,L]
+    read_bias: Tensor | None = None  # [B,K,E,L]
+    reconstruction_error: Tensor | None = None  # [B,K,E,L]
+    # Present only when the batch carries camera evidence.
+    slot_masks: Tensor | None = None  # [B,T,S+1,C,P], includes background
+    reconstruction: Tensor | None = None  # [B,T,C,3,H,W]
     prediction: dict[str, Tensor] | None = None
     first_prediction: dict[str, Tensor] | None = None
+
+

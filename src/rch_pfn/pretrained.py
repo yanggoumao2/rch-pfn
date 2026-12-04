@@ -54,7 +54,7 @@ def resize_dinov2_positions(pos_embed: torch.Tensor, grid: int) -> torch.Tensor:
 
 @torch.no_grad()
 def load_dinov2_vits14(visual, path: str | Path) -> dict:
-    """Copy an official DINOv2 ViT-S/14 checkpoint into model.visual; return provenance."""
+    """Copy an official DINOv2 ViT-S/14 checkpoint into an ImageEncoder; return provenance."""
     cfg = visual.cfg
     if cfg.vision_backbone != "dinov2_vits14":
         raise ValueError("model.vision_backbone must be dinov2_vits14")

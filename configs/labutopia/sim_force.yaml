@@ -1,0 +1,4 @@
+# Deployable inputs plus finger-tube contacts and controller phase; the tube pose stays hidden.
+base: base.yaml
+model:
+  recorder_policy: sim_force

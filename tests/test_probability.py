@@ -73,7 +73,7 @@ def test_mode_mixture_is_a_normalized_global_mixture() -> None:
 
 
 def _state_targets(model_cfg, *, symmetric: bool) -> TrainingTargets:
-    objects, h = 1, model_cfg.image_size
+    objects = 1
     equivalent_poses = torch.zeros((1, 2, objects, 6)) if symmetric else None
     if equivalent_poses is not None:
         # The equivalence class includes the canonical pose and its x-shifted representative.
@@ -81,16 +81,12 @@ def _state_targets(model_cfg, *, symmetric: bool) -> TrainingTargets:
     return TrainingTargets(
         poses=torch.zeros((1, objects, 6)),
         pose_valid=torch.ones((1, objects, 6), dtype=torch.bool),
-        instance_masks=torch.zeros((1, 1, objects, h, h)),
         entity_valid=torch.ones((1, objects), dtype=torch.bool),
-        visibility=torch.ones((1, 1, objects), dtype=torch.bool),
         change_times=torch.zeros((1, objects, objects), dtype=torch.long),
         change_valid=torch.zeros((1, objects, objects), dtype=torch.bool),
         future_actions=torch.zeros((1, model_cfg.action_dim)),
         future_response=torch.zeros((1, model_cfg.robot_dim)),
         future_response_valid=torch.zeros((1, model_cfg.robot_dim), dtype=torch.bool),
-        future_image=torch.zeros((1, 1, 3, h, h)),
-        future_image_valid=torch.zeros((1, 1), dtype=torch.bool),
         future_success=torch.zeros((1,)),
         future_success_valid=torch.zeros((1,), dtype=torch.bool),
         equivalent_poses=equivalent_poses,

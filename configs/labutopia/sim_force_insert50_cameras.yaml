@@ -1,0 +1,12 @@
+# Same task with camera (R layer) episodes: frozen DINOv2 ViT-S/14; half of the training samples
+# lose their cameras, so one model serves both rendered and camera-free inputs.
+base: sim_force_insert50.yaml
+model:
+  vision: true
+  patch_size: 14
+  vision_backbone: dinov2_vits14
+  vision_freeze: true
+train:
+  batch_size: 1
+  camera_dropout: 0.5
+  vision_weights: /home/yxy/data/models/dinov2/dinov2_vits14_pretrain.pth
