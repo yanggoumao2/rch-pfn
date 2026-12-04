@@ -155,6 +155,16 @@ def without_cameras(sample):
     return replace(evidence, cameras=None), replace(target, cameras=None)
 
 
+def binary_auroc(scores: list[float], labels: list[bool]) -> float | None:
+    """Probability that a random positive outranks a random negative (ties count half)."""
+    positives = [s for s, y in zip(scores, labels) if y]
+    negatives = [s for s, y in zip(scores, labels) if not y]
+    if not positives or not negatives:
+        return None
+    wins = sum((p > n) + 0.5 * (p == n) for p in positives for n in negatives)
+    return wins / (len(positives) * len(negatives))
+
+
 @torch.no_grad()
 def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = None, cameras: bool = True) -> dict:
     """Scene-balanced held-out metrics; ``cameras=False`` scores the camera-free input path."""
@@ -162,7 +172,9 @@ def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = Non
     criterion = ResearchLoss(cfg)
     total: dict[str, float] = {}
     examples = 0
-    pose_squared, pose_count, success_brier, success_count = 0.0, 0, 0.0, 0
+    pose_squared, pose_count, success_brier = 0.0, 0, 0.0
+    success_scores: list[float] = []
+    success_labels: list[bool] = []
     stop = len(dataset) if limit is None else min(len(dataset), limit)
     if stop < 1:
         raise ValueError("evaluation split is empty")
@@ -196,7 +208,9 @@ def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = Non
                 (probability - target.future_success.float()).square() * target.future_success_valid
             ).sum()
         )
-        success_count += int(target.future_success_valid.sum())
+        labelled = target.future_success_valid.bool()
+        success_scores += probability[labelled].tolist()
+        success_labels += target.future_success[labelled].bool().tolist()
         examples += count
     report = {
         key: value if key.endswith(("_labels", "_dimensions")) else value / examples
@@ -209,7 +223,10 @@ def evaluate_model(model, teacher, dataset, cfg, device, limit: int | None = Non
             "translation_coordinate_rmse_m": (pose_squared / pose_count) ** 0.5
             if pose_count
             else None,
-            "success_brier": success_brier / success_count if success_count else None,
+            "success_brier": success_brier / len(success_labels) if success_labels else None,
+            # Brier of always predicting this rate is rate * (1 - rate).
+            "success_positive_rate": sum(success_labels) / len(success_labels) if success_labels else None,
+            "success_auroc": binary_auroc(success_scores, success_labels),
             "without_cameras": not cameras,
             "calibrated": False,
             "physical_closed_loop_evaluation": False,

@@ -5,7 +5,14 @@ import torch
 from fixtures import smoke_config
 
 from rch_pfn.data import EpisodeDataset, generate_dataset
-from rch_pfn.runner import build_model, evaluate, evaluate_model, load_checkpoint, train
+from rch_pfn.runner import (
+    binary_auroc,
+    build_model,
+    evaluate,
+    evaluate_model,
+    load_checkpoint,
+    train,
+)
 
 
 def test_train_resume_is_identical_and_test_split_evaluates(tmp_path):
@@ -34,6 +41,7 @@ def test_train_resume_is_identical_and_test_split_evaluates(tmp_path):
     report = evaluate(interrupted / "last.pt", data, "test", "cpu")
     assert report["examples"] > 0 and report["without_cameras"] is False
     assert report["physical_closed_loop_evaluation"] is False and report["calibrated"] is False
+    assert {"success_brier", "success_positive_rate", "success_auroc"} <= report.keys()
     camera_free = evaluate(interrupted / "last.pt", data, "test", "cpu", cameras=False)
     assert camera_free["without_cameras"] is True and camera_free["vision"] == 0.0
 
@@ -56,3 +64,8 @@ def test_camera_free_model_rejects_camera_datasets(tmp_path):
     cfg.model.vision = False
     with pytest.raises(ValueError, match="model.vision=true"):
         train(cfg, tmp_path / "data", tmp_path / "run")
+
+
+def test_binary_auroc_counts_ties_half() -> None:
+    assert binary_auroc([0.9, 0.1, 0.5, 0.5], [True, False, True, False]) == 0.875
+    assert binary_auroc([0.3, 0.4], [True, True]) is None
