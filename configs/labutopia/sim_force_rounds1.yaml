@@ -1,0 +1,5 @@
+# Mechanism ablation (claim C2): a single pass, so the history is never reread under the
+# first-pass hypotheses. Same data, inputs and training budget as sim_force.yaml.
+base: sim_force.yaml
+model:
+  rounds: 1
