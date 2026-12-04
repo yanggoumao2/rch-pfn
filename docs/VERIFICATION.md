@@ -12,7 +12,8 @@ Workstation CPU, project environment, refactor test tree; no GPU used.
 | Camera dropout | Deterministic per (seed, step): continuous and resumed runs give identical parameters |
 | Duplicate inputs removed | Recorder carries no joint stream and no robot link poses; `joint_targets` (= `applied_targets`, max diff 1.2e-7) is not an input |
 | Frame selection | Vectorized greedy fill equals the original algorithm on 25 random cases |
-| v2.1 physics-layer import | 358 of 360 runs imported in 6 min (4 processes, 0.67 GB RSS), 1.5 GB; 2 excluded by the physics-sanity gate pending resamples; 5 resamples substituted |
+| v2.1 physics-layer import | 360 of 360 runs with the 8 resamples, 0 excluded, in 2.7 min (4 processes); train 240 / val 60 / test_system 30 / test_composition 30; 1.5 GB at `data/v2.1-p-sim_force-insert50-20261204` |
+| End-to-end smoke (CPU, not a result) | Both splits load and validate in 26 s; camera-free sim_force model 10.98 M parameters; one batch-2 step of 256 frames 27 s; evaluation runs |
 
 Behavior changes relative to 2026-11 checkpoints and datasets (which no longer load;
 re-import from the raw runs): `deployable` now receives the forward-kinematics base and

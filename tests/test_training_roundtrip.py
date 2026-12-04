@@ -32,10 +32,10 @@ def test_train_resume_is_identical_and_test_split_evaluates(tmp_path):
         torch.testing.assert_close(parameter, resumed["model"][name], rtol=0, atol=0)
 
     report = evaluate(interrupted / "last.pt", data, "test", "cpu")
-    assert report["examples"] > 0 and report["cameras"] is True
+    assert report["examples"] > 0 and report["without_cameras"] is False
     assert report["physical_closed_loop_evaluation"] is False and report["calibrated"] is False
     camera_free = evaluate(interrupted / "last.pt", data, "test", "cpu", cameras=False)
-    assert camera_free["cameras"] is False and camera_free["vision"] == 0.0
+    assert camera_free["without_cameras"] is True and camera_free["vision"] == 0.0
 
     model, teacher = build_model(cfg, resumed)
     dataset = EpisodeDataset(data, "train", cfg)
