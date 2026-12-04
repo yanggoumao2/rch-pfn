@@ -3,6 +3,7 @@
 base: sim_force_insert50.yaml
 model:
   vision: true
+  slots: 32
   patch_size: 14
   vision_backbone: dinov2_vits14
   vision_freeze: true
