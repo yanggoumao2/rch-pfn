@@ -19,7 +19,7 @@ model:
   input_normalization: true
   recorder_success_label: recorded
   recorder_query_phase: insert
-  recorder_query_fraction: 0.5
+  recorder_query_fractions: [0.5]
   # Hole offsets are 0-1.5 mm and tilts below 1 deg: a 1 cm / 0.1 rad chart with a 0.01 floor
   # lets beliefs resolve 0.1 mm and 0.06 deg (the default 10 cm chart floors at 1 mm).
   translation_scale: 0.01
