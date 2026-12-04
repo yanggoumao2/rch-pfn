@@ -1,0 +1,4 @@
+# History ablation of sim_force_mq: every sample keeps only its last evidence frame.
+base: sim_force_mq.yaml
+train:
+  history_frames: 1
