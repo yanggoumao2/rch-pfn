@@ -248,8 +248,10 @@ def test_diagnosis_targets_hole_relations_and_response(tmp_path):
     import_labutopia_episode(motion_path, output, config=config, system_id="s", episode_id="e")
     episode = EpisodeDataset(output, "train", config).arrays(0, archives=True)
     targets = episode.targets
-    # Query at 0.02 s; the base is at (1, 2, 3) with identity rotation.
-    np.testing.assert_allclose(targets["poses"][1], [0.501, 0.5, 0.0, 0.0, 0.0, 0.0], atol=1e-6)
+    # Query at 0.02 s; base axes are the identity and the origin is the nominal mouth (1.5, 2.5, 3).
+    np.testing.assert_allclose(targets["poses"][1], [0.001, 0.0, 0.0, 0.0, 0.0, 0.0], atol=1e-6)
+    np.testing.assert_allclose(targets["poses"][0, :3], [1.02 - 1.5, 2.012 - 2.5, 0.0], atol=1e-6)
+    np.testing.assert_allclose(episode.sensor["task"][:3], 0.0)
     assert targets["entity_valid"].all()
     bins = config.model.time_bins
     # Slip passes 1 mm at 0.018 s, the wall is pressed from 0.016 s; the window is 0 ... 0.02 s.

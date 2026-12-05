@@ -3,6 +3,7 @@
 For every episode and both passes (q0 = first, q1 = final belief) it reads:
   hole offset   the believed hole mouth minus the nominal one, in the station u/v axes (mm),
                 against the true perturbation (the controller only knows the nominal hole);
+  tube          the believed tube position error at the query (mm; hidden unless oracle);
   relations     P(tube presses the liner wall at the query), P(in-hand slip began in the
                 evidence window);
   success       P(task success at the end of the episode).
@@ -47,6 +48,7 @@ def _read(belief, prediction, edges: dict[str, list[int]], cfg) -> dict:
     success = (prediction["mixture_logits"][0].softmax(-1) * prediction["success_logits"][0].sigmoid()).sum()
     return {
         "hole_position_base_m": mean[1, :3].tolist(),
+        "tube_position_base_m": mean[0, :3].tolist(),
         "p_wall_contact": float(contact[edges["tube_hole"], CONTACT_YES].mean()),
         "p_slip_in_window": float(1 - change[edges["tube_hand"], 0].mean()),
         "p_success": float(success),
@@ -98,6 +100,8 @@ def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, devi
             for name, (belief, prediction) in PASSES.items():
                 values = _read(getattr(output, belief), getattr(output, prediction), edges, cfg.model)
                 values["offset_uv_mm"] = _offset_mm(values.pop("hole_position_base_m"), reference)
+                tube = np.asarray(values.pop("tube_position_base_m")) - target.poses[0, 0, :3].cpu().numpy()
+                values["tube_position_error_mm"] = float(np.linalg.norm(tube) * 1000)
                 row[name] = values
             rows.append(row)
     summary = summarize(rows)
@@ -115,6 +119,7 @@ def summarize(rows: list[dict]) -> dict:
         offset = np.asarray([r[name]["offset_uv_mm"] for r in rows])
         summary[name] = {
             "hole_offset_mae_mm": float(np.abs(offset - truth).mean()),
+            "tube_position_error_mm": float(np.mean([r[name]["tube_position_error_mm"] for r in rows])),
             "hole_offset_u_sign_accuracy": float((np.sign(offset[lateral, 0]) == np.sign(truth[lateral, 0])).mean()) if lateral.any() else None,
             "wall_contact_auroc": binary_auroc([r[name]["p_wall_contact"] for r in rows], [r["wall_contact"] for r in rows]),
             "slip_in_window_auroc": binary_auroc([r[name]["p_slip_in_window"] for r in rows], [r["slip_in_window"] for r in rows]),
