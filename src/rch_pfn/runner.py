@@ -155,6 +155,17 @@ def without_cameras(sample):
     return replace(evidence, cameras=None), replace(target, cameras=None)
 
 
+def target_chart_extent(dataset, cfg, samples: int = 64) -> float:
+    """Largest |pose / scale| over the first training targets: the output range the state head
+    must reach. Tens of units mean the chart scale does not fit the data's coordinates."""
+    largest = 0.0
+    for index in range(min(samples, len(dataset))):
+        target = dataset[index][1]
+        values = (target.poses / scales(cfg.model, target.poses.device)).abs()[target.pose_valid]
+        largest = max(largest, float(values.max()) if values.numel() else 0.0)
+    return largest
+
+
 def recent_history(sample, frames: int):
     """Keep the last ``frames`` valid evidence frames of a batch-one sample (0 keeps all)."""
     if frames <= 0:
@@ -353,6 +364,7 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
             "trainable_parameters": sum(p.numel() for p in model.parameters() if p.requires_grad),
             "vision_backbone": backbone,
             "input_normalization": normalization,
+            "target_chart_max_abs": target_chart_extent(training, cfg),
             "device": str(device),
             "resume": str(resume) if resume else None,
             "initialization": str(init_from) if init_from else "random",

@@ -1,6 +1,7 @@
 """Convert LabUtopia insertion runs (motion.json, outcome.json, optional calibrated RGB HDF5).
 
-Model inputs, by role (all in the initial robot-base frame):
+Model inputs, by role (robot base axes at the first evidence frame; the origin is the nominal
+hole mouth when the run has hole geometry, else the robot base):
   proprioception  robots = joint positions (9) + velocities (9); actions = applied joint
                   targets (9); anchors = base and hand poses (forward kinematics of the joints).
   task            the nominal hole mouth and station axes the controller aims at (the true,
@@ -150,10 +151,14 @@ def _wxyz(rotation: np.ndarray) -> np.ndarray:
 
 
 class _BaseFrame:
-    """The robot base frame at the first evidence frame."""
+    """Robot base axes at the first evidence frame, with its origin at ``origin`` (world).
 
-    def __init__(self, position: np.ndarray, quaternion_wxyz: np.ndarray):
-        self.position = np.asarray(position, dtype=np.float64)
+    Runs with hole geometry put the origin at the nominal hole mouth (the task the controller
+    is given), so target positions are centimetres, not the 0.3-0.5 m from the robot base.
+    """
+
+    def __init__(self, origin: np.ndarray, quaternion_wxyz: np.ndarray):
+        self.position = np.asarray(origin, dtype=np.float64)
         self.inverse = _rotation(quaternion_wxyz).T
 
     def points(self, world: np.ndarray) -> np.ndarray:
@@ -474,7 +479,9 @@ def labutopia_episode(
     joints = {name: np.asarray([row[name] for row in rows], dtype=np.float64) for name in ("joint_positions", "joint_velocities", "applied_targets")}
     if any(value.shape != (count, len(JOINTS)) or not np.isfinite(value).all() for value in joints.values()):
         raise ValueError(f"every motion frame needs {len(JOINTS)} finite joint values")
-    frame = _BaseFrame(rows[0]["positions"][BASE], rows[0]["orientations_wxyz"][BASE])
+    hole = _hole_frames(motion)
+    origin = hole["nominal_mouth"] if hole is not None else rows[0]["positions"][BASE]
+    frame = _BaseFrame(origin, rows[0]["orientations_wxyz"][BASE])
 
     cameras = None
     if rgb is not None:

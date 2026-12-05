@@ -1,4 +1,5 @@
 import copy
+import json
 
 import pytest
 import torch
@@ -42,6 +43,8 @@ def test_train_resume_is_identical_and_test_split_evaluates(tmp_path):
     assert report["examples"] > 0 and report["without_cameras"] is False
     assert report["physical_closed_loop_evaluation"] is False and report["calibrated"] is False
     assert {"success_brier", "success_positive_rate", "success_auroc"} <= report.keys()
+    provenance = json.loads((interrupted / "provenance.json").read_text())
+    assert 0 < provenance["target_chart_max_abs"] < 20
     camera_free = evaluate(interrupted / "last.pt", data, "test", "cpu", cameras=False)
     assert camera_free["without_cameras"] is True and camera_free["vision"] == 0.0
 

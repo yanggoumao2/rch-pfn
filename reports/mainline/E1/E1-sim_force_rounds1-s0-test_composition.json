@@ -1,0 +1,33 @@
+{
+  "episodes": 30,
+  "nominal_hole_offset_mae_mm": 0.1359,
+  "q0": {
+    "hole_offset_mae_mm": 246.63374903272953,
+    "hole_offset_u_sign_accuracy": 0.42857142857142855,
+    "wall_contact_auroc": 0.8846153846153846,
+    "slip_in_window_auroc": 1.0,
+    "success_auroc": 0.9259259259259259,
+    "success_brier": 0.054292339983460516,
+    "direction_pair_order_accuracy": 0.5,
+    "direction_pair_mean_gap_mm": 0.2164052890479411
+  },
+  "q1": {
+    "hole_offset_mae_mm": 246.63374903272953,
+    "hole_offset_u_sign_accuracy": 0.42857142857142855,
+    "wall_contact_auroc": 0.8846153846153846,
+    "slip_in_window_auroc": 1.0,
+    "success_auroc": 0.9259259259259259,
+    "success_brier": 0.054292339983460516,
+    "direction_pair_order_accuracy": 0.5,
+    "direction_pair_mean_gap_mm": 0.2164052890479411
+  },
+  "direction_pairs": 2,
+  "positive_rates": {
+    "wall_contact": 0.13333333333333333,
+    "slip_in_window": 0.23333333333333334,
+    "success": 0.7
+  },
+  "checkpoint": "runs/mainline/E1-sim_force_rounds1-s0/best.pt",
+  "data": "data/mainline-v2.1-p-sim_force",
+  "split": "test_composition"
+}

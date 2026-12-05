@@ -1,0 +1,33 @@
+{
+  "episodes": 30,
+  "nominal_hole_offset_mae_mm": 0.15026666666666666,
+  "q0": {
+    "hole_offset_mae_mm": 245.95515149775173,
+    "hole_offset_u_sign_accuracy": 0.5714285714285714,
+    "wall_contact_auroc": 0.8461538461538461,
+    "slip_in_window_auroc": 0.8352272727272727,
+    "success_auroc": 0.9259259259259259,
+    "success_brier": 0.0876983575564228,
+    "direction_pair_order_accuracy": 1.0,
+    "direction_pair_mean_gap_mm": 2.1938096147393935
+  },
+  "q1": {
+    "hole_offset_mae_mm": 245.91997740793698,
+    "hole_offset_u_sign_accuracy": 0.5714285714285714,
+    "wall_contact_auroc": 0.8557692307692307,
+    "slip_in_window_auroc": 0.8352272727272727,
+    "success_auroc": 0.9312169312169312,
+    "success_brier": 0.09151112825955332,
+    "direction_pair_order_accuracy": 1.0,
+    "direction_pair_mean_gap_mm": 2.0764603467377185
+  },
+  "direction_pairs": 2,
+  "positive_rates": {
+    "wall_contact": 0.13333333333333333,
+    "slip_in_window": 0.26666666666666666,
+    "success": 0.7
+  },
+  "checkpoint": "runs/mainline/E1-oracle-s0/best.pt",
+  "data": "data/mainline-v2.1-p-oracle",
+  "split": "test_system"
+}

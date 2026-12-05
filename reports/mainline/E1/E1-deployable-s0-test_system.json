@@ -1,0 +1,33 @@
+{
+  "episodes": 30,
+  "nominal_hole_offset_mae_mm": 0.15026666666666666,
+  "q0": {
+    "hole_offset_mae_mm": 250.15102294652445,
+    "hole_offset_u_sign_accuracy": 0.5714285714285714,
+    "wall_contact_auroc": 0.7692307692307693,
+    "slip_in_window_auroc": 0.9431818181818182,
+    "success_auroc": 0.8624338624338624,
+    "success_brier": 0.09744193988061745,
+    "direction_pair_order_accuracy": 1.0,
+    "direction_pair_mean_gap_mm": 2.5237613548056856
+  },
+  "q1": {
+    "hole_offset_mae_mm": 250.21007191826496,
+    "hole_offset_u_sign_accuracy": 0.5714285714285714,
+    "wall_contact_auroc": 0.7692307692307693,
+    "slip_in_window_auroc": 0.9488636363636364,
+    "success_auroc": 0.8624338624338624,
+    "success_brier": 0.09686195042127078,
+    "direction_pair_order_accuracy": 1.0,
+    "direction_pair_mean_gap_mm": 2.5146707912527972
+  },
+  "direction_pairs": 2,
+  "positive_rates": {
+    "wall_contact": 0.13333333333333333,
+    "slip_in_window": 0.26666666666666666,
+    "success": 0.7
+  },
+  "checkpoint": "runs/mainline/E1-deployable-s0/best.pt",
+  "data": "data/mainline-v2.1-p-deployable",
+  "split": "test_system"
+}

@@ -5,8 +5,8 @@
 # fails 4, the protocol label 100: slip is the failure the v2.1 layers were built to produce.
 # Training follows the 2026-11-12 insert50 probes: lr 3e-5; the direct success-marginal term
 # improved the success Brier score.
-# Query: evidence stops halfway through the insert phase; the state targets describe that moment
-# and the success label the episode end. Without cameras the slots are learned prior tokens; the
+# Queries: one record per run at 0, 25, 50, 75 and 100 % of the insert phase; the state targets
+# describe that moment and the success label the episode end. Without cameras the slots are learned prior tokens; the
 # targets have three entities (tube, hole, hand), so four slots suffice (32 slots over 256
 # frames do not fit batch 8 in 48 GB).
 model:
@@ -19,12 +19,14 @@ model:
   input_normalization: true
   recorder_success_label: recorded
   recorder_query_phase: insert
-  recorder_query_fractions: [0.5]
-  # Hole offsets are 0-1.5 mm and tilts below 1 deg: a 1 cm / 0.1 rad chart with a 0.01 floor
-  # lets beliefs resolve 0.1 mm and 0.06 deg (the default 10 cm chart floors at 1 mm).
-  translation_scale: 0.01
-  rotation_scale: 0.1
-  min_std: 0.01
+  recorder_query_fractions: [0.0, 0.25, 0.5, 0.75, 1.0]
+  # Coordinates are centred on the nominal hole mouth, so tube and hand positions are a few
+  # centimetres. A 5 cm chart keeps targets within a few units (a 1 cm chart put them at 30+
+  # units, beyond what lr 3e-5 reaches in 10k steps, 2026-12-05) and a 0.005 floor resolves
+  # 0.25 mm and 0.3 deg, below the 0-1.5 mm hole offsets.
+  translation_scale: 0.05
+  rotation_scale: 1.0
+  min_std: 0.005
 train:
   batch_size: 8
   learning_rate: 0.00003

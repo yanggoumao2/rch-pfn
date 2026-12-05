@@ -37,7 +37,8 @@ from ..schema import (
 
 # 4 (2026-12-04): LabUtopia targets describe the query time: tube, hole and hand poses,
 # tube-hole and tube-hand relations, the 0.5 s robot response; 3 had the final tube pose only.
-FORMAT_VERSION = 4
+# 5 (2026-12-05): LabUtopia coordinates have their origin at the nominal hole mouth.
+FORMAT_VERSION = 5
 NAMESPACES = {
     "sensor": EvidenceBatch,
     "camera": CameraEvidence,
