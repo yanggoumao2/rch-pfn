@@ -1,0 +1,4 @@
+# Single-read control for sim_force_shallow.yaml.
+base: sim_force_shallow.yaml
+model:
+  rounds: 1

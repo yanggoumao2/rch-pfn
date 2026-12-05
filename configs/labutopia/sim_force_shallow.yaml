@@ -1,0 +1,6 @@
+# Mechanism study (claim C2): a shallow shared core (2 instead of 6 layers). With less depth a
+# single read may not integrate the history; the second, hypothesis-conditioned read reuses the
+# same layers. Compare with sim_force_shallow_rounds1 (same parameters, one read).
+base: sim_force.yaml
+model:
+  core_layers: 2
