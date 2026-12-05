@@ -3,8 +3,10 @@
 #
 #   p_layer_run.sh LAYER_DIR            (LAYER_DIR under the LabUtopia project's artifacts/)
 #
-# LAYER_DIR holds source/ (insertion_perturbation_pilot.py and its modules), cases/,
-# runlist.txt ("<case> <prepared stage>" per line, run in that order) and parallel.txt.
+# LAYER_DIR holds source/ (the runner, insertion_perturbation_pilot.py unless runner.txt names
+# another, and its modules), cases/, runlist.txt ("<case> <prepared stage>" per line, run in
+# that order) and parallel.txt. A case with cases/<case>.repair.json runs with --repair (fork
+# repair, scripts/fork_repair).
 # A run lands in runs/<case>/{episode.log,episode/}. Each pass runs every listed case that
 # has no run directory, parallel.txt at a time (change a running pass with
 # kill -USR1/-USR2 <xargs pid> for one slot more/less). A run that ends without outcome.json
@@ -25,10 +27,12 @@ HERE=$(dirname "$SELF")
 log() { echo "$(date -Is) $*" >> "$LAYER/status.log"; }
 
 run_case() {  # run_case CASE PREPARED
-    local id=$1 prepared=$2 rel=${LAYER#"$PROJECT"/} run="$LAYER/runs/$1" start pid code
+    local id=$1 prepared=$2 rel=${LAYER#"$PROJECT"/} run="$LAYER/runs/$1" start pid code extra=""
     [[ -f "$LAYER/PAUSED" || -e "$run" ]] && return 0
     mkdir -p "$run"
-    local cmd="/work/runtime/venv/bin/python /work/$rel/source/insertion_perturbation_pilot.py --prepared $prepared --output /work/$rel/runs/$id/episode --case /work/$rel/cases/$id.json $RUNNER_ARGS"
+    local runner; runner=$(cat "$LAYER/runner.txt" 2>/dev/null || echo insertion_perturbation_pilot.py)
+    [[ -f "$LAYER/cases/$id.repair.json" ]] && extra="--repair /work/$rel/cases/$id.repair.json"
+    local cmd="/work/runtime/venv/bin/python /work/$rel/source/$runner --prepared $prepared --output /work/$rel/runs/$id/episode --case /work/$rel/cases/$id.json $RUNNER_ARGS $extra"
     exec 9>"$LOCK"; flock 9
     start=$(date +%s)
     log "start $id"
