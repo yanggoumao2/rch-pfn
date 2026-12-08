@@ -8,6 +8,7 @@ import json
 import os
 import platform
 import random
+import re
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -18,7 +19,7 @@ from filelock import FileLock
 
 from .config import Config, config_from_dict
 from .data import EpisodeDataset, collate_episodes
-from .losses import ResearchLoss, aligned_pose_targets, match_entities, scales
+from .losses import ResearchLoss, aligned_pose_targets, match_entities, object_scales, scales
 from .model import RCHPFN, appearance_embedding
 from .normalization import compute_input_statistics, statistics_summary
 from .pretrained import load_dinov2_vits14
@@ -161,9 +162,37 @@ def target_chart_extent(dataset, cfg, samples: int = 64) -> float:
     largest = 0.0
     for index in range(min(samples, len(dataset))):
         target = dataset[index][1]
-        values = (target.poses / scales(cfg.model, target.poses.device)).abs()[target.pose_valid]
+        values = (target.poses / object_scales(cfg.model, target.poses.shape[-2], target.poses.device)).abs()[target.pose_valid]
         largest = max(largest, float(values.max()) if values.numel() else 0.0)
     return largest
+
+
+def subsample_training(training, cfg) -> dict | None:
+    """Restrict the training records to a seeded subset of systems and runs (train config)."""
+    systems_wanted, runs_wanted = cfg.train.train_systems, cfg.train.train_runs_per_system
+    if not systems_wanted and not runs_wanted:
+        return None
+    runs: dict[str, dict[str, list]] = {}
+    for record in training.records:
+        run = re.sub(r"-q\d{3}$", "", record["episode_id"])
+        runs.setdefault(record["system_id"], {}).setdefault(run, []).append(record)
+    rng = np.random.default_rng(cfg.train.seed)
+    systems = sorted(runs)
+    if systems_wanted:
+        if systems_wanted > len(systems):
+            raise ValueError(f"train.train_systems={systems_wanted} exceeds the {len(systems)} training systems")
+        systems = sorted(rng.choice(systems, systems_wanted, replace=False).tolist())
+    chosen = {}
+    for system in systems:
+        names = sorted(runs[system])
+        if runs_wanted:
+            if runs_wanted > len(names):
+                raise ValueError(f"system {system} has {len(names)} runs, fewer than train_runs_per_system")
+            names = sorted(rng.choice(names, runs_wanted, replace=False).tolist())
+        chosen[system] = names
+    training.records = [r for s in systems for n in chosen[s] for r in runs[s][n]]
+    return {"systems": len(chosen), "runs": sum(map(len, chosen.values())), "records": len(training.records),
+            "selection": chosen}
 
 
 def recent_history(sample, frames: int):
@@ -288,6 +317,7 @@ def train(
 def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
     seed_everything(cfg.train.seed)
     training = EpisodeDataset(data_root, "train", cfg)
+    subset = subsample_training(training, cfg)
     validation = EpisodeDataset(data_root, "val", cfg)
     if len(training) == 0:
         raise ValueError("training split is empty")
@@ -368,6 +398,7 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
             "device": str(device),
             "resume": str(resume) if resume else None,
             "initialization": str(init_from) if init_from else "random",
+            "training_subset": subset,
         },
     )
     start = time.perf_counter()

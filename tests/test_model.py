@@ -155,3 +155,54 @@ def test_full_default_configuration_forward_is_finite() -> None:
         assert result.final.mean.shape == (1, cfg.modes, cfg.slots, 6)
         assert torch.isfinite(result.final.mean).all() and torch.isfinite(result.final.factor).all()
         assert torch.isfinite(result.prediction["response_mean"]).all()
+
+
+def test_forward_model_reread_trains_evidence_predictor_and_moves_mode_weights(cfg) -> None:
+    fm = replace(cfg, model=replace(cfg.model, reread_forward_model=True))
+    evidence, targets = evidence_and_targets(fm.model)
+    model = RCHPFN(fm.model).train()
+    output = model(evidence, targets.future_actions)
+    assert output.evidence_model is not None and output.evidence_targets is not None
+    # The evidence targets are detached: the auxiliary score cannot reshape the evidence tokens.
+    assert not output.evidence_targets[0].requires_grad
+    loss, metrics = ResearchLoss(fm)(output, evidence, targets)
+    assert torch.isfinite(loss) and metrics["evidence_model"] > 0
+    loss.backward()
+    _assert_finite_nonzero_module_grad(model.conditioner.observe)
+    assert model.fit_scale.grad is not None and torch.isfinite(model.fit_scale.grad)
+    # The predictor reads only the explicit state: other true poses give another score.
+    moved = replace(targets, poses=targets.poses + 0.5)
+    with torch.no_grad():
+        again = model(evidence, targets.future_actions)
+        assert ResearchLoss(fm)(again, evidence, moved)[1]["evidence_model"] != ResearchLoss(fm)(again, evidence, targets)[1]["evidence_model"]
+
+
+def test_slot_translation_scales_need_camera_free_slots(cfg) -> None:
+    with pytest.raises(ValueError, match="vision=false"):
+        replace(cfg.model, vision=True, slot_translation_scales=[0.05, 0.001]).validate()
+    camera_free = replace(cfg.model, vision=False, slot_translation_scales=[0.05, 0.001])
+    camera_free.validate()
+    from rch_pfn.losses import object_scales, scales
+
+    table = scales(camera_free, "cpu")
+    assert table.shape == (camera_free.slots, 6)
+    assert torch.allclose(table[1, :3], torch.tensor(0.001)) and torch.allclose(table[2:, :3], torch.tensor(camera_free.translation_scale))
+    assert torch.equal(object_scales(camera_free, 2, "cpu"), table[:2])
+
+
+def test_training_subset_keeps_query_records_of_a_run_together(cfg) -> None:
+    from types import SimpleNamespace
+
+    from rch_pfn.runner import subsample_training
+
+    records = [{"system_id": f"s{s}", "episode_id": f"e{r:02d}-q{q:03d}"} for s in range(4) for r in range(5) for q in (0, 50, 100)]
+    small = replace(cfg, train=replace(cfg.train, train_systems=2, train_runs_per_system=3))
+    data = SimpleNamespace(records=list(records))
+    chosen = subsample_training(data, small)
+    assert chosen["systems"] == 2 and chosen["runs"] == 6 and len(data.records) == 18
+    runs = {(r["system_id"], r["episode_id"][:3]) for r in data.records}
+    assert all(sum((r["system_id"], r["episode_id"][:3]) == run for r in data.records) == 3 for run in runs)
+    again = SimpleNamespace(records=list(records))
+    assert subsample_training(again, small)["selection"] == chosen["selection"]
+    with pytest.raises(ValueError):
+        subsample_training(SimpleNamespace(records=list(records)), replace(cfg, train=replace(cfg.train, train_systems=5)))

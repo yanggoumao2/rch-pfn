@@ -21,8 +21,19 @@ from .schema import EvidenceBatch
 MIN_STD = 1e-6
 
 
+EVIDENCE_CHANNELS = ("robots", "actions")
+
+
 def _channels(cfg: ModelConfig) -> dict[str, int]:
-    return {"robots": cfg.robot_dim, "actions": cfg.action_dim}
+    channels = {"robots": cfg.robot_dim, "actions": cfg.action_dim}
+    if cfg.tracking_residual:
+        channels["residual"] = cfg.action_dim
+    return channels
+
+
+def tracking_residual(actions, robots):
+    """Command minus measured joint position: actions minus the first action_dim robot channels."""
+    return actions - robots[..., : actions.shape[-1]]
 
 
 class InputNormalizer(nn.Module):
@@ -59,8 +70,17 @@ class InputNormalizer(nn.Module):
         frame = evidence.frame_valid[..., None]
         return replace(
             evidence,
-            **{name: torch.where(frame, self.scale(name, getattr(evidence, name)), getattr(evidence, name)) for name in self.names},
+            **{name: torch.where(frame, self.scale(name, getattr(evidence, name)), getattr(evidence, name))
+               for name in self.names if name in EVIDENCE_CHANNELS},
         )
+
+    def residual(self, evidence: EvidenceBatch) -> Tensor:
+        """Standardized tracking residual of raw (not yet normalized) evidence; padding stays zero."""
+        if not bool(self.fitted):
+            raise ValueError("model.input_normalization is on but no statistics were fitted")
+        frame = evidence.frame_valid[..., None]
+        value = tracking_residual(evidence.actions, evidence.robots)
+        return torch.where(frame, self.scale("residual", value), torch.zeros_like(value))
 
 
 def compute_input_statistics(dataset) -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -70,7 +90,11 @@ def compute_input_statistics(dataset) -> dict[str, tuple[np.ndarray, np.ndarray]
         sensor = dataset.arrays(index).sensor
         frame = np.asarray(sensor["frame_valid"], dtype=bool)
         for name in rows:
-            rows[name].append(np.asarray(sensor[name], dtype=np.float64)[frame])
+            if name == "residual":
+                value = tracking_residual(np.asarray(sensor["actions"], np.float64), np.asarray(sensor["robots"], np.float64))
+            else:
+                value = np.asarray(sensor[name], dtype=np.float64)
+            rows[name].append(value[frame])
     stats = {}
     for name, values in rows.items():
         stacked = np.concatenate(values, 0)

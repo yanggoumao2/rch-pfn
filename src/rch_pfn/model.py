@@ -9,6 +9,7 @@ commands and (policy permitting) recorder channels.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import torch
 from torch import Tensor, nn
@@ -284,15 +285,32 @@ class HistoryConditioner(nn.Module):
         self.cfg = cfg
         self.expected = mlp(d * 2 + cfg.action_dim + 4, d, d)
         self.condition = mlp(d * 3 + 4, d, d + 1)
+        if cfg.reread_forward_model:
+            # Evidence implied by an explicit state (two node poses + change timing per edge).
+            self.observe = mlp(12 + cfg.time_bins + 2 + cfg.action_dim + 4, d, d)
 
-    def forward(self, hypothesis: Tensor, context: Tensor, actions: Tensor, times: Tensor, valid: Tensor):
-        # [B,K,E,2D] hypothesis; [B,E,L,D] original evidence tokens.
+    def predict_evidence(self, explicit: Tensor, actions: Tensor, times: Tensor) -> Tensor:
+        """[B,K,E,X] explicit states, [B,L,A] segment actions, [B,L] times -> [B,K,E,L,D]."""
+        b, k, e, _ = explicit.shape
+        length = actions.shape[1]
+        state = explicit[..., None, :].expand(-1, -1, -1, length, -1)
+        tf = time_features(times)[:, None, None].expand(-1, k, e, -1, -1)
+        act = actions[:, None, None].expand(-1, k, e, -1, -1)
+        return self.observe(torch.cat([state, act, tf], -1))
+
+    def forward(self, hypothesis: Tensor, context: Tensor, actions: Tensor, times: Tensor, valid: Tensor,
+                explicit: Tensor | None = None):
+        # [B,K,E,2D] hypothesis; [B,E,L,D] original evidence tokens; [B,K,E,X] explicit state.
         b, k, e, _ = hypothesis.shape
         length, d = context.shape[-2:]
         hyp = hypothesis[..., None, :].expand(-1, -1, -1, length, -1)
         tf = time_features(times)[:, None, None].expand(-1, k, e, -1, -1)
         act = actions[:, None, None].expand(-1, k, e, -1, -1)
-        residual = context[:, None] - self.expected(torch.cat([hyp, act, tf], -1))
+        if self.cfg.reread_forward_model:
+            expected = self.predict_evidence(explicit, actions, times)
+        else:
+            expected = self.expected(torch.cat([hyp, act, tf], -1))
+        residual = context[:, None] - expected
         conditioned = self.condition(torch.cat([hyp, residual, tf], -1))
         support = valid[:, None, None, :, None]
         delta = (conditioned[..., :d] * support).sum(-2) / support.sum(-2).clamp_min(1)
@@ -369,7 +387,8 @@ class RCHPFN(nn.Module):
         d = cfg.dim
         self.slot_encoder = SlotEncoder(cfg)
         self.anchor = mlp(16, d, d)
-        self.robot = mlp(cfg.robot_dim + cfg.action_dim + 2 * cfg.outcome_dim + 4, d, d)
+        residual = cfg.action_dim if cfg.tracking_residual else 0
+        self.robot = mlp(cfg.robot_dim + cfg.action_dim + residual + 2 * cfg.outcome_dim + 4, d, d)
         self.task = mlp(cfg.task_dim, d, d)
         self.relation = mlp(d * 2, d, d)
         self.relation_quality = mlp(6, d, d)
@@ -381,6 +400,9 @@ class RCHPFN(nn.Module):
         self.graph = SceneDecoder(cfg)
         self.conditioner = HistoryConditioner(cfg)
         self.hypothesis_state = mlp(12 + cfg.time_bins + 3, d, d * 2)
+        if cfg.reread_forward_model:
+            # How strongly evidence fit moves the mode weights; softplus(-2) = 0.13 at start.
+            self.fit_scale = nn.Parameter(torch.tensor(-2.0))
         self.predictor = ActionPredictor(cfg)
         if cfg.recorder_enabled:
             self.recorder = RecorderEncoder(cfg)
@@ -431,6 +453,8 @@ class RCHPFN(nn.Module):
         if not isinstance(evidence, EvidenceBatch):
             raise TypeError("model requires EvidenceBatch, never a dictionary containing GT")
         evidence.validate(self.cfg)
+        # The residual is taken from the raw channels, then standardized on its own scale.
+        residual = self.normalizer.residual(evidence) if self.cfg.tracking_residual else None
         if self.normalizer is not None:
             evidence = self.normalizer(evidence)
             if future_actions is not None:
@@ -443,6 +467,7 @@ class RCHPFN(nn.Module):
             [
                 evidence.actions,
                 evidence.robots,
+                *([residual] if residual is not None else []),
                 evidence.observed_results * evidence.result_valid,
                 evidence.result_valid.float(),
                 time_features(evidence.timestamps - evidence.query_time[:, None]),
@@ -486,6 +511,7 @@ class RCHPFN(nn.Module):
         initial_query = self.query.expand(b, edges, -1) + task[:, None]
         first = self.graph(self._read(context, valid, initial_query[:, None]).expand(-1, cfg.modes, -1, -1), latest_nodes, background, edge)
         read_bias = reconstruction_error = None
+        evidence_targets = None
         final = first
         if cfg.rounds == 2:
             hyp = torch.cat([first.node_features[:, :, edge[0]], first.node_features[:, :, edge[1]]], -1)
@@ -496,11 +522,20 @@ class RCHPFN(nn.Module):
                 -1,
             )
             delta, read_bias, reconstruction_error = self.conditioner(
-                hyp + self.hypothesis_state(explicit_state), context, actions, times, valid
+                hyp + self.hypothesis_state(explicit_state), context, actions, times, valid, explicit_state[..., :-1]
             )
             if not cfg.condition_history:
                 delta, read_bias = torch.zeros_like(delta), torch.zeros_like(read_bias)
             final = self.graph(self._read(context, valid, initial_query[:, None] + delta, read_bias), latest_nodes, background, edge)
+            if cfg.reread_forward_model:
+                # Mode weights move by how well each hypothesis predicts the history it explains
+                # (mean squared residual relative to the evidence tokens' own mean square).
+                support = valid[:, None, None].to(context.dtype)
+                count = (support.sum((-1, -2)) * edges).clamp_min(1)
+                scale = (context.detach().square().mean(-1) * valid[:, None]).sum((-1, -2)) / count[:, 0]
+                fit = -reconstruction_error.sum((-1, -2)) / count / scale[:, None].clamp_min(1e-6)
+                final = replace(final, logits=final.logits + F.softplus(self.fit_scale) * (fit - fit.mean(-1, keepdim=True)))
+                evidence_targets = (context.detach(), actions, times, valid)
         output = ModelOutput(
             first=first,
             final=final,
@@ -513,6 +548,8 @@ class RCHPFN(nn.Module):
             reconstruction_error=reconstruction_error,
             slot_masks=visual["masks"],
             reconstruction=visual["reconstruction"],
+            evidence_model=self.conditioner.predict_evidence if evidence_targets is not None else None,
+            evidence_targets=evidence_targets,
         )
         if future_actions is not None:
             if future_actions.shape != (b, cfg.action_dim) or not torch.isfinite(future_actions).all():

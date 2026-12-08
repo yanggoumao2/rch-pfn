@@ -66,10 +66,22 @@ class ModelConfig:
     bias_bound: float = 4.0
     min_std: float = 0.01
     translation_scale: float = 0.1
+    # Per-slot translation charts (metres per unit), slot i first; slots beyond the list use
+    # translation_scale. Camera-free only, where slot i is entity i: a sub-millimetre hole offset
+    # needs a millimetre chart while the tube moves centimetres (2026-12-05 R2: one 5 cm chart
+    # left the hole offset below the noise floor of the joint state score).
+    slot_translation_scales: list[float] = field(default_factory=list)
     rotation_scale: float = 1.0
     edge_chunk_size: int = 128
     rounds: int = 2
     condition_history: bool = True
+    # Second pass as hypothesis testing (claim C2): a forward model predicts, from each first-pass
+    # hypothesis's explicit state alone (entity poses, relation change timing) plus the commands
+    # and times, the evidence tokens that hypothesis implies. The reread conditions on the
+    # residual between that prediction and the actual history, and each mode's weight moves by how
+    # well its prediction fits. The forward model also learns from the true state (an auxiliary
+    # score against the detached evidence tokens), so it is a predictor of evidence, not a copy.
+    reread_forward_model: bool = False
     recorder_policy: str = "deployable"
     # Object bodies in the recorder (robot links are proprioception, not recorder bodies).
     recorder_body_count: int = 1
@@ -81,6 +93,13 @@ class ModelConfig:
     # as model buffers. Without it, proprioception differs across episodes by ~0.1-1% of its
     # magnitude and the model ignored it (2026-11-09).
     input_normalization: bool = False
+    # Tracking residual (command minus measured joint position, the first action_dim robot
+    # channels) as an extra input channel standardized with its own training-split statistics.
+    # A wall contact moves the joints by ~1e-3 of their range over an episode, which the
+    # robots/actions standardization leaves near zero; in the residual it is the signal itself.
+    # R4 (2026-12-08): every model predicted the nominal hole while a linear readout of the
+    # pooled residual read the v3 hole offset to 0.18 mm (val). Needs input_normalization.
+    tracking_residual: bool = False
     # LabUtopia query cutoffs. "" keeps every frame, so the query is the end of the episode.
     # Otherwise each run gives one record per fraction: evidence stops at the start of this
     # phase plus that fraction of its duration (episode id suffix -qNNN when there are several);
@@ -116,6 +135,10 @@ class ModelConfig:
             raise ValueError("vision_freeze only applies to a pretrained vision_backbone")
         if self.rounds not in (1, 2):
             raise ValueError("rounds must be 1 or 2")
+        if self.reread_forward_model and self.rounds != 2:
+            raise ValueError("reread_forward_model needs rounds=2")
+        if self.tracking_residual and (not self.input_normalization or self.action_dim > self.robot_dim):
+            raise ValueError("tracking_residual needs input_normalization and action_dim <= robot_dim")
         if self.recorder_policy not in RECORDER_POLICIES:
             raise ValueError(f"recorder_policy must be one of {sorted(RECORDER_POLICIES)}")
         fractions = self.recorder_query_fractions
@@ -130,6 +153,11 @@ class ModelConfig:
         for name in ("min_std", "translation_scale", "rotation_scale", "bias_bound", "recorder_force_scale"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"model.{name} must be positive")
+        if self.slot_translation_scales:
+            if self.vision:
+                raise ValueError("slot_translation_scales need model.vision=false (slot i is entity i)")
+            if len(self.slot_translation_scales) > self.slots or min(self.slot_translation_scales) <= 0:
+                raise ValueError("slot_translation_scales must be positive, at most one per slot")
 
 
 @dataclass
@@ -150,6 +178,11 @@ class TrainConfig:
     # Evidence ablation: keep only the last N frames of every sample in training and
     # evaluation (0 keeps the whole history). Recorder trace samples before them are masked.
     history_frames: int = 0
+    # Data scaling (claim C4): train on a seeded subset of the training split, this many systems
+    # and this many runs per system (0 keeps all; the query records of a run stay together).
+    # Validation and test splits are never subsampled.
+    train_systems: int = 0
+    train_runs_per_system: int = 0
     ema_decay: float = 0.99
     eval_every: int = 200
     save_every: int = 200
@@ -158,9 +191,15 @@ class TrainConfig:
     prediction_weight: float = 1.0
     geometry_weight: float = 0.1
     round1_weight: float = 0.25
+    # Weight of the forward model's true-state evidence score (model.reread_forward_model).
+    forward_model_weight: float = 1.0
     # Direct log score of the mixture's marginal success probability (2026-11-12).
     # 0 keeps the joint mixture objective only; round 1 gets it scaled by round1_weight.
     success_marginal_weight: float = 0.0
+    # Extra log score of the hole's lateral offset alone (slot 1 translation x, y; slot order
+    # tube, hole, hand), mode mixture kept, final pass only. In the joint pose score these are
+    # 2 of 18 dimensions (R5, 2026-12-08). 0 keeps the joint objective only.
+    hole_offset_weight: float = 0.0
 
 
 @dataclass
@@ -200,13 +239,15 @@ class Config:
             raise ValueError("invalid optimizer configuration")
         if t.history_frames < 0:
             raise ValueError("train.history_frames must be >= 0 (0 keeps the whole history)")
+        if t.train_systems < 0 or t.train_runs_per_system < 0:
+            raise ValueError("train.train_systems and train.train_runs_per_system must be >= 0")
         if not 0 <= t.camera_dropout < 1:
             raise ValueError("train.camera_dropout must be in [0, 1)")
         if t.camera_dropout and not self.model.vision:
             raise ValueError("train.camera_dropout needs model.vision=true")
         weights = (
             t.vision_weight, t.state_weight, t.prediction_weight, t.geometry_weight,
-            t.round1_weight, t.success_marginal_weight, t.weight_decay,
+            t.round1_weight, t.success_marginal_weight, t.weight_decay, t.forward_model_weight,
         )
         if min(weights) < 0:
             raise ValueError("loss weights and weight decay must be nonnegative")

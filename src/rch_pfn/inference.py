@@ -25,7 +25,7 @@ def belief_to_dict(output: ModelOutput, evidence: EvidenceBatch, cfg: ModelConfi
     nodes = torch.cat([visual_transforms, anchors], 1)
     edges = output.edge_index
     relations = relative_transform(nodes[:, edges[0]], nodes[:, edges[1]])
-    scale_vector = scales(cfg, belief.mean.device).repeat(cfg.slots)
+    scale_vector = scales(cfg, belief.mean.device).flatten()
     result = {
         "schema_version": 1,
         "observation_cutoff_s": float(evidence.query_time[0]),

@@ -14,7 +14,20 @@ from .schema import EvidenceBatch, JointBelief, ModelOutput, TrainingTargets
 
 
 def scales(cfg: ModelConfig, device) -> Tensor:
-    return torch.tensor([cfg.translation_scale] * 3 + [cfg.rotation_scale] * 3, device=device)
+    """[slots, 6] chart units: translation (m) then rotation (rad) per slot."""
+    translation = list(cfg.slot_translation_scales) + [cfg.translation_scale] * (cfg.slots - len(cfg.slot_translation_scales))
+    return torch.tensor([[t] * 3 + [cfg.rotation_scale] * 3 for t in translation], device=device)
+
+
+def object_scales(cfg: ModelConfig, count: int, device) -> Tensor:
+    """[count, 6] chart units of target objects 0..count-1 (slot i is object i when per-slot
+    charts are set; otherwise every slot shares one chart)."""
+    table = scales(cfg, device)
+    if count <= cfg.slots:
+        return table[:count]
+    if cfg.slot_translation_scales:
+        raise ValueError("more target objects than slots")
+    return table[:1].expand(count, -1)
 
 
 def mixture_log_prob(logits: Tensor, component_log_prob: Tensor) -> Tensor:
@@ -104,9 +117,12 @@ def aligned_pose_targets(targets: TrainingTargets, matches, cfg: ModelConfig):
 
 
 def state_nll(
-    belief: JointBelief, targets: TrainingTargets, matches, cfg: ModelConfig
+    belief: JointBelief, targets: TrainingTargets, matches, cfg: ModelConfig, dims: Tensor | None = None
 ) -> tuple[Tensor, Tensor]:
+    """Joint pose log score per labeled dimension; ``dims`` [slots, 6] restricts the labels scored."""
     values, valid = aligned_pose_targets(targets, matches, cfg)
+    if dims is not None:
+        valid = valid & dims
     scene_losses, counts = [], []
     for i, (slots, objects) in enumerate(matches):
         count = valid[i].sum()
@@ -122,7 +138,7 @@ def state_nll(
             complete_representatives = []
             for j in targets.equivalent_valid[i].nonzero().flatten():
                 alt = values[i].clone()
-                alt[slots] = targets.equivalent_poses[i, j, objects] / scales(cfg, values.device)
+                alt[slots] = targets.equivalent_poses[i, j, objects] / scales(cfg, values.device)[slots]
                 if any(torch.allclose(alt, prior) for prior in complete_representatives):
                     raise ValueError("duplicate symmetry alternative would inflate probability")
                 complete_representatives.append(alt)
@@ -332,7 +348,7 @@ def geometry_loss(
         calibration = evidence.cameras.calibration[b, latest, 0]
         intrinsic = calibration[:9].reshape(3, 3)
         base_to_camera = torch.linalg.inv(calibration[9:].reshape(4, 4))
-        points = belief.mean[b, :, slots[ok], :3] * scale[:3]
+        points = belief.mean[b, :, slots[ok], :3] * scale[slots[ok], :3]
         cam = points @ base_to_camera[:3, :3].T + base_to_camera[:3, 3]
         image = cam @ intrinsic.T
         projected = image[..., :2] / image[..., 2:].clamp_min(1e-5)
@@ -341,6 +357,33 @@ def geometry_loss(
         error = error + (cam[..., 2] <= 0).float().sum(-1) * 100
         terms.append(-mixture_log_prob(belief.logits[b], -error) / ok.sum())
     return (torch.stack(terms).mean(), len(terms)) if terms else (belief.logits.sum() * 0, 0)
+
+
+def evidence_model_loss(output: ModelOutput, targets: TrainingTargets, matches, cfg: ModelConfig) -> Tensor:
+    """Forward model of the reread (model.reread_forward_model): the evidence tokens the TRUE
+    explicit state implies, scored against the detached actual tokens (mean square relative to
+    the tokens' own mean square). Entities without labels keep zero poses; edges without a change
+    label get the uniform timing distribution, as a hypothesis with no opinion."""
+    if output.evidence_model is None:
+        return output.final.logits.sum() * 0
+    context, actions, times, valid = output.evidence_targets
+    values, mask = aligned_pose_targets(targets, matches, cfg)
+    poses = F.pad(values * mask, (0, 0, 0, 2))
+    edge = output.edge_index
+    b, edges = poses.shape[0], edge.shape[1]
+    bins = cfg.time_bins + 2
+    change = poses.new_full((b, edges, bins), 1.0 / bins)
+    for i, (slots, objects) in enumerate(matches):
+        mapping = dict(zip(slots.tolist(), objects.tolist()))
+        for e, (left, right) in enumerate(edge.T.tolist()):
+            if left in mapping and right in mapping and targets.change_valid[i, mapping[left], mapping[right]]:
+                change[i, e] = F.one_hot(targets.change_times[i, mapping[left], mapping[right]], bins).to(change.dtype)
+    explicit = torch.cat([poses[:, edge[0]], poses[:, edge[1]], change], -1)[:, None]
+    predicted = output.evidence_model(explicit, actions, times)[:, 0]
+    support = valid[:, None].expand(-1, edges, -1).to(context.dtype)
+    error = ((predicted - context).square().mean(-1) * support).sum() / support.sum().clamp_min(1)
+    scale = (context.square().mean(-1) * support).sum() / support.sum().clamp_min(1)
+    return error / scale.clamp_min(1e-6)
 
 
 class ResearchLoss(nn.Module):
@@ -378,7 +421,13 @@ class ResearchLoss(nn.Module):
             output.first_prediction, targets, output.first.logits
         )
         vision = vision_loss(output, evidence, targets, matches, cfg)
+        evidence_model = evidence_model_loss(output, targets, matches, cfg)
         geometry, geometry_count = geometry_loss(output.final, evidence, targets, matches, cfg)
+        hole_offset = final_state * 0
+        if weights.hole_offset_weight:
+            dims = torch.zeros(cfg.slots, 6, dtype=torch.bool, device=final_state.device)
+            dims[1, :2] = True
+            hole_offset, _ = state_nll(output.final, targets, matches, cfg, dims)
         first_loss = first_state + first_change + first_attributes + first_prediction
         total = (
             weights.state_weight * (final_state + final_change + attributes)
@@ -388,6 +437,8 @@ class ResearchLoss(nn.Module):
             + weights.round1_weight * first_loss
             + weights.success_marginal_weight
             * (success_marginal + weights.round1_weight * first_success_marginal)
+            + weights.forward_model_weight * evidence_model
+            + weights.hole_offset_weight * hole_offset
         )
         terms = {
             "loss": total,
@@ -399,6 +450,8 @@ class ResearchLoss(nn.Module):
             "round1": first_loss,
             "success_marginal": success_marginal,
             "round1_success_marginal": first_success_marginal,
+            "evidence_model": evidence_model,
+            "hole_offset_nll": hole_offset,
             "state_dimensions": state_count,
             "change_labels": change_count,
             "prediction_dimensions": prediction_count,

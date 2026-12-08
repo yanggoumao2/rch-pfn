@@ -64,3 +64,31 @@ def test_statistics_travel_with_the_checkpoint_and_are_absent_when_off(dataset):
     torch.testing.assert_close(a.prediction["success_logits"], b.prediction["success_logits"])
     torch.testing.assert_close(a.final.mean, b.final.mean)
     assert not any(key.startswith("normalizer.") for key in RCHPFN(ModelConfig()).state_dict())
+
+
+def test_tracking_residual_has_its_own_scale_and_hole_offset_term_adds_exactly(tmp_path):
+    from rch_pfn.losses import ResearchLoss
+
+    motion_path, _, _ = write_episode_files(tmp_path)
+    config = labutopia_config("deployable", input_normalization=True, tracking_residual=True)
+    import_labutopia_episode(motion_path, tmp_path / "dataset", config=config, system_id="s", episode_id="e")
+    dataset = EpisodeDataset(tmp_path / "dataset", "train", config)
+    stats = compute_input_statistics(dataset)
+    assert set(stats) == {"robots", "actions", "residual"}
+    evidence, target = collate_episodes([dataset[0]])
+    raw = (evidence.actions - evidence.robots[..., : evidence.actions.shape[-1]])[0].double().numpy()
+    std = np.where(raw.std(0) < 1e-6, 1.0, raw.std(0))
+    np.testing.assert_allclose(stats["residual"][0], raw.mean(0), rtol=1e-5, atol=1e-9)
+    torch.manual_seed(0)
+    model = RCHPFN(config.model).eval()
+    model.normalizer.set_statistics(stats)
+    scaled = model.normalizer.residual(evidence)
+    torch.testing.assert_close(scaled[0].double(), torch.from_numpy((raw - raw.mean(0)) / std), rtol=1e-4, atol=1e-4)
+    with torch.no_grad():
+        output = model(evidence, target.future_actions)
+        weighted = replace(config, train=replace(config.train, hole_offset_weight=0.5))
+        total, terms = ResearchLoss(weighted)(output, evidence, target)
+        base, base_terms = ResearchLoss(config)(output, evidence, target)
+    assert torch.isfinite(output.final.mean).all()
+    assert base_terms["hole_offset_nll"] == 0 and terms["hole_offset_nll"] != 0
+    assert abs(float(total) - float(base) - 0.5 * terms["hole_offset_nll"]) < 1e-4

@@ -444,5 +444,10 @@ class ModelOutput:
     reconstruction: Tensor | None = None  # [B,T,C,3,H,W]
     prediction: dict[str, Tensor] | None = None
     first_prediction: dict[str, Tensor] | None = None
+    # model.reread_forward_model only: the evidence predictor (explicit state [B,K,E,X], segment
+    # actions, segment times -> tokens [B,K,E,L,D]) and the detached tokens, actions, times and
+    # validity it is scored against.
+    evidence_model: Any = None
+    evidence_targets: tuple | None = None
 
 
