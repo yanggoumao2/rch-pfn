@@ -1,0 +1,4 @@
+# Attribution: extra hole-offset score only, no tracking residual channel.
+base: sim_force.yaml
+model:
+  tracking_residual: false

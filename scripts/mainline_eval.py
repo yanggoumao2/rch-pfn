@@ -4,8 +4,8 @@ For every episode and both passes (q0 = first, q1 = final belief) it reads:
   hole offset   the believed hole mouth minus the nominal one, in the station u/v axes (mm),
                 against the true perturbation (the controller only knows the nominal hole);
   tube          the believed tube position error at the query (mm; hidden unless oracle);
-  relations     P(tube presses the liner wall at the query), P(in-hand slip began in the
-                evidence window);
+  relations     P(tube presses the liner wall at the query), P(wall contact began by the query:
+                the tube-hole change head, as slip), P(in-hand slip began in the evidence window);
   success       P(task success at the end of the episode).
 Pairs from the system-group manifest are scored too: in a direction pair (same start, hole
 offset +u vs -u) the +u episode should be believed further along +u. Datasets with several
@@ -50,6 +50,7 @@ def _read(belief, prediction, edges: dict[str, list[int]], cfg) -> dict:
         "hole_position_base_m": mean[1, :3].tolist(),
         "tube_position_base_m": mean[0, :3].tolist(),
         "p_wall_contact": float(contact[edges["tube_hole"], CONTACT_YES].mean()),
+        "p_wall_began": float(1 - change[edges["tube_hole"], 0].mean()),
         "p_slip_in_window": float(1 - change[edges["tube_hand"], 0].mean()),
         "p_success": float(success),
     }
@@ -95,6 +96,8 @@ def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, devi
                 "true_tilt_uv_deg": reference["rotation_uv_deg"],
                 "wall_contact": bool(target.contact_states[0, TUBE_HOLE[0], TUBE_HOLE[1]] == CONTACT_YES),
                 "slip_in_window": bool(target.change_times[0, TUBE_HAND[0], TUBE_HAND[1]] != 0),
+                "wall_began": bool(target.change_times[0, TUBE_HOLE[0], TUBE_HOLE[1]] != 0)
+                if bool(target.change_valid[0, TUBE_HOLE[0], TUBE_HOLE[1]]) else None,
                 "success": bool(target.future_success[0] > 0.5),
             }
             for name, (belief, prediction) in PASSES.items():
@@ -113,32 +116,50 @@ def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, devi
 
 def summarize(rows: list[dict]) -> dict:
     truth = np.asarray([r["true_offset_uv_mm"] for r in rows])
-    summary: dict = {"episodes": len(rows), "nominal_hole_offset_mae_mm": float(np.abs(truth).mean())}
+    summary: dict = {"episodes": len(rows), "nominal_hole_offset_mae_mm": float(np.abs(truth).mean()),
+                     "nominal_hole_error_mm": float(np.linalg.norm(truth, axis=1).mean())}
     lateral = np.abs(truth[:, 0]) >= 0.3
     for name in PASSES:
         offset = np.asarray([r[name]["offset_uv_mm"] for r in rows])
         summary[name] = {
             "hole_offset_mae_mm": float(np.abs(offset - truth).mean()),
+            "hole_error_mm": float(np.linalg.norm(offset - truth, axis=1).mean()),
             "tube_position_error_mm": float(np.mean([r[name]["tube_position_error_mm"] for r in rows])),
             "hole_offset_u_sign_accuracy": float((np.sign(offset[lateral, 0]) == np.sign(truth[lateral, 0])).mean()) if lateral.any() else None,
             "wall_contact_auroc": binary_auroc([r[name]["p_wall_contact"] for r in rows], [r["wall_contact"] for r in rows]),
             "slip_in_window_auroc": binary_auroc([r[name]["p_slip_in_window"] for r in rows], [r["slip_in_window"] for r in rows]),
+            "wall_began_auroc": binary_auroc([r[name]["p_wall_began"] for r in rows if r.get("wall_began") is not None],
+                                             [r["wall_began"] for r in rows if r.get("wall_began") is not None]),
             "success_auroc": binary_auroc([r[name]["p_success"] for r in rows], [r["success"] for r in rows]),
             "success_brier": float(np.mean([(r[name]["p_success"] - r["success"]) ** 2 for r in rows])),
         }
-    pairs = defaultdict(list)
-    for r in rows:
-        for pair in r["pair_ids"]:
-            if pair.endswith("-pair-direction"):
-                pairs[(pair, r["query_fraction"])].append(r)
-    complete = [sorted(members, key=lambda r: -r["true_offset_uv_mm"][0]) for members in pairs.values() if len(members) == 2]
-    summary["direction_pairs"] = len(complete)
-    for name in PASSES:
-        if complete:
-            gaps = [plus[name]["offset_uv_mm"][0] - minus[name]["offset_uv_mm"][0] for plus, minus in complete]
-            summary[name]["direction_pair_order_accuracy"] = float(np.mean([gap > 0 for gap in gaps]))
-            summary[name]["direction_pair_mean_gap_mm"] = float(np.mean(gaps))
+    # Pairs: the believed offsets of the two episodes should differ along the true difference.
+    # v2.1 direction pairs differ in u only (+u vs -u), v3 ones are h vs -h in any direction,
+    # v3 prefix pairs (u, v) vs (u, -v); pairs whose true offsets coincide are skipped.
+    for kind in ("direction", "prefix"):
+        pairs = defaultdict(list)
+        for r in rows:
+            for pair in r["pair_ids"]:
+                if pair.endswith(f"-pair-{kind}"):
+                    pairs[(pair, r["query_fraction"])].append(r)
+        complete = []
+        for members in pairs.values():
+            if len(members) != 2:
+                continue
+            plus, minus = sorted(members, key=lambda r: (-r["true_offset_uv_mm"][0], -r["true_offset_uv_mm"][1]))
+            delta = np.subtract(plus["true_offset_uv_mm"], minus["true_offset_uv_mm"])
+            if np.linalg.norm(delta) >= 0.05:
+                complete.append((plus, minus, delta / np.linalg.norm(delta)))
+        summary[f"{kind}_pairs"] = len(complete)
+        for name in PASSES:
+            if complete:
+                gaps = [float(np.dot(np.subtract(plus[name]["offset_uv_mm"], minus[name]["offset_uv_mm"]), d))
+                        for plus, minus, d in complete]
+                summary[name][f"{kind}_pair_order_accuracy"] = float(np.mean([gap > 0 for gap in gaps]))
+                summary[name][f"{kind}_pair_mean_gap_mm"] = float(np.mean(gaps))
     summary["positive_rates"] = {key: float(np.mean([r[key] for r in rows])) for key in ("wall_contact", "slip_in_window", "success")}
+    began = [r["wall_began"] for r in rows if r.get("wall_began") is not None]
+    summary["positive_rates"]["wall_began"] = float(np.mean(began)) if began else None
     return summary
 
 

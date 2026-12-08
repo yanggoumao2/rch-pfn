@@ -1,0 +1,4 @@
+# History ablation: only the last evidence frame.
+base: sim_force.yaml
+train:
+  history_frames: 1

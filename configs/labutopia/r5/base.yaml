@@ -1,0 +1,10 @@
+# Main line round 5 (2026-12-08): round 4 (protocol v3 data, hole on a 1 mm chart) with the
+# tracking residual as its own standardized input channel and an extra log score of the hole's
+# lateral offset. In round 4 every variant predicted the nominal hole at the 0 % insert query
+# (val 0.84 mm, nominal 0.84) while a linear readout of the model's own pooled inputs read it to
+# 0.18 mm from the residual (reports/mainline/R4/结果说明.md).
+base: ../r4/base.yaml
+model:
+  tracking_residual: true
+train:
+  hole_offset_weight: 1.0

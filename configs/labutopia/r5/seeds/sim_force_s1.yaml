@@ -1,0 +1,4 @@
+# Round 5, seed 1 (seed 0 is runs/mainline/R5-sim_force-s0).
+base: ../sim_force.yaml
+train:
+  seed: 20261026

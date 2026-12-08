@@ -1,0 +1,4 @@
+# Single read (claim C2), same parameters.
+base: sim_force.yaml
+model:
+  rounds: 1

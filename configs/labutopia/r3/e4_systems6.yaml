@@ -1,0 +1,4 @@
+# Data scaling (claim C4): 6 of the 24 training systems, all runs. Full = sim_force.yaml.
+base: sim_force.yaml
+train:
+  train_systems: 6

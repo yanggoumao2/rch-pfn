@@ -1,0 +1,4 @@
+# Claim C2: reread as hypothesis testing with the forward model.
+base: sim_force.yaml
+model:
+  reread_forward_model: true

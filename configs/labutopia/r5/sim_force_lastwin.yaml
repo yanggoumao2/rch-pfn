@@ -1,0 +1,4 @@
+# Last-contact-window baseline: the last 48 of 256 frames (about the last touch and its retreat at the 0 % query).
+base: sim_force.yaml
+train:
+  history_frames: 48

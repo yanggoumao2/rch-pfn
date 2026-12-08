@@ -1,0 +1,5 @@
+# Claim C2: the reread as hypothesis testing (model.reread_forward_model). Compare with
+# sim_force.yaml (same reread without the forward model) and sim_force_rounds1.yaml (one read).
+base: sim_force.yaml
+model:
+  reread_forward_model: true

@@ -1,0 +1,4 @@
+# Attribution: tracking residual only, no extra hole-offset score.
+base: sim_force.yaml
+train:
+  hole_offset_weight: 0.0

@@ -1,0 +1,10 @@
+# Main line round 3 (2026-12-05). Same data and inputs as round 2; the hole gets its own 1 mm
+# translation chart (slot order tube, hole, hand, spare). In round 2 one 5 cm chart put the true
+# hole offsets (sd 0.14-0.39 mm) at 0.003-0.008 units, at the 0.005 std floor, and every run
+# ended worse than the nominal hole. Round 2's best checkpoints came at 8000-10000 steps, so
+# round 3 trains 15000.
+base: ../base.yaml
+model:
+  slot_translation_scales: [0.05, 0.001, 0.05]
+train:
+  steps: 15000

@@ -1,0 +1,4 @@
+# E6 (2026-12-07): round-3 oracle with seed 2 (seed 0 is runs/mainline/R3-oracle-s0).
+base: ../r3/oracle.yaml
+train:
+  seed: 20261027

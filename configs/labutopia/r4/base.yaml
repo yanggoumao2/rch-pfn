@@ -1,0 +1,9 @@
+# Main line round 4 (2026-12-07): protocol v3 data (four scripted touches before the insertion,
+# docs/主线实验体系.md "数据设计 v3"), otherwise round 3: the hole on its own 1 mm chart, 15000
+# steps. Queries at 0/25/50/75/100 % of the insert phase; 0 % is after the last touch's
+# retreat, when the current frame carries no contact and the hole can only come from history.
+base: ../base.yaml
+model:
+  slot_translation_scales: [0.05, 0.001, 0.05]
+train:
+  steps: 15000

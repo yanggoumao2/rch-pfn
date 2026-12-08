@@ -1,0 +1,4 @@
+# E6 (2026-12-07): round-3 deployable with seed 2 (seed 0 is runs/mainline/R3-deployable-s0).
+base: ../r3/deployable.yaml
+train:
+  seed: 20261027

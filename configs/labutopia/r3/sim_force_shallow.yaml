@@ -1,0 +1,4 @@
+# Mechanism study (claim C2): shallow shared core (2 layers); the reread reuses them.
+base: sim_force.yaml
+model:
+  core_layers: 2

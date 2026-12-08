@@ -1,0 +1,4 @@
+# Round-5 pilot (2026-12-08): 6000 steps, judged on val only (gate: 0 % insert hole error < 0.5 mm, full history clearly below the last frame).
+base: ../sim_force.yaml
+train:
+  steps: 6000
