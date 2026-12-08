@@ -45,6 +45,52 @@ def in_heldout(r_mm: float, theta: float, f_scale: float, region: dict) -> bool:
             region["friction_scale"][0] <= f_scale <= region["friction_scale"][1])
 
 
+def draw_direction_pair(rng, config: dict) -> tuple[float, float, float, int]:
+    """(r_mm, theta, friction scale, shared start seed) of a direction pair h / -h; neither
+    hole lies in the held-out region."""
+    region = config["heldout_composition"]
+    f_lo, f_hi = config["friction_scale"]
+    while True:
+        r_mm = float(rng.uniform(*config["direction_pair_mm"]))
+        theta = float(rng.uniform(0, 2 * math.pi))
+        f_scale = float(rng.uniform(f_lo, f_hi))
+        if not (in_heldout(r_mm, theta, f_scale, region) or in_heldout(r_mm, theta + math.pi, f_scale, region)):
+            return r_mm, theta, f_scale, int(rng.integers(0, 2**31))
+
+
+def draw_prefix_pair(rng, config: dict) -> tuple[float, float, float, int]:
+    """(r_mm, theta, friction scale, shared start seed) of a prefix pair (u, v) / (u, -v); touches
+    1-2 (on the u axis) stay out of reach for both, and neither hole lies in the held-out region."""
+    region = config["heldout_composition"]
+    f_lo, f_hi = config["friction_scale"]
+    p = config["prefix_pair"]
+    while True:
+        hu = float(rng.uniform(-p["u_max_mm"], p["u_max_mm"]))
+        hv = float(rng.uniform(*p["v_abs_mm"]))
+        f_scale = float(rng.uniform(f_lo, f_hi))
+        r_mm, theta = math.hypot(hu, hv), math.atan2(hv, hu)
+        if not (in_heldout(r_mm, theta, f_scale, region) or in_heldout(r_mm, -theta, f_scale, region)):
+            return r_mm, theta, f_scale, int(rng.integers(0, 2**31))
+
+
+def runner_case(ep: dict, params: dict) -> dict:
+    """The runner case file of one episode of a group with ``params``."""
+    z = ep["latent"]
+    return {
+        "case_id": ep["episode_id"].lower(),
+        "family": ep["layer"],
+        "repeat": 1,
+        "translation_uv_m": [round(z["lateral_mm"] / 1000 * math.cos(z["lateral_dir_rad"]), 7),
+                             round(z["lateral_mm"] / 1000 * math.sin(z["lateral_dir_rad"]), 7)],
+        "rotation_uv_deg": [round(z["tilt_deg"] * math.cos(z["tilt_dir_rad"]), 4),
+                            round(z["tilt_deg"] * math.sin(z["tilt_dir_rad"]), 4)],
+        "friction_static": round(params["friction_static"] * z["friction_scale"], 4),
+        "friction_dynamic": round(params["friction_dynamic"] * z["friction_scale"], 4),
+        "initial_pose_seed": ep["initial_pose_seed"],
+        "tube_mass_kg": params["tube_mass_kg"],
+    }
+
+
 def sample_block(rng, *, group_id: str, split: str, block: int, config: dict) -> list[dict]:
     r_max = config["hole_radius_mm"]
     f_lo, f_hi = config["friction_scale"]
@@ -89,30 +135,14 @@ def sample_block(rng, *, group_id: str, split: str, block: int, config: dict) ->
         r_mm, theta, f_scale = free_sample()
         episodes.append(episode(index, "probe", r_mm, theta, float(rng.uniform(0, tilt_max)),
                                 float(rng.uniform(0, 2 * math.pi)), f_scale, int(rng.integers(0, 2**31))))
-    # Direction pair: hole h and -h; both must stay outside the held-out region.
-    while True:
-        r_mm = float(rng.uniform(*config["direction_pair_mm"]))
-        theta = float(rng.uniform(0, 2 * math.pi))
-        f_scale = float(rng.uniform(f_lo, f_hi))
-        if not (in_heldout(r_mm, theta, f_scale, region) or in_heldout(r_mm, theta + math.pi, f_scale, region)):
-            break
-    seed = int(rng.integers(0, 2**31))
+    r_mm, theta, f_scale, seed = draw_direction_pair(rng, config)
     pair = f"{group_id}-b{block}-pair-direction"
     for index, angle in ((6, theta), (7, theta + math.pi)):
         ep = episode(index, "direction_pair", r_mm, angle, 0.0, 0.0, f_scale, seed)
         ep["pair_ids"].append(pair)
         episodes.append(ep)
     episodes[-1]["pair_divergence"] = "every touch; only the sign of the hole offset differs"
-    # Prefix pair: (u, v) and (u, -v); touches 1-2 lie on the u axis and stay out of reach.
-    p = config["prefix_pair"]
-    while True:
-        hu = float(rng.uniform(-p["u_max_mm"], p["u_max_mm"]))
-        hv = float(rng.uniform(*p["v_abs_mm"]))
-        f_scale = float(rng.uniform(f_lo, f_hi))
-        r_mm, theta = math.hypot(hu, hv), math.atan2(hv, hu)
-        if not (in_heldout(r_mm, theta, f_scale, region) or in_heldout(r_mm, -theta, f_scale, region)):
-            break
-    seed = int(rng.integers(0, 2**31))
+    r_mm, theta, f_scale, seed = draw_prefix_pair(rng, config)
     pair = f"{group_id}-b{block}-pair-prefix"
     for index, angle in ((8, theta), (9, -theta)):
         ep = episode(index, "prefix_pair", r_mm, angle, 0.0, 0.0, f_scale, seed)
@@ -162,21 +192,7 @@ def main() -> None:
     args.output.mkdir(parents=True)
     (args.output / "cases").mkdir()
     for ep in episodes:
-        g = group_by_id[ep["system_group_id"]]["params"]
-        z = ep["latent"]
-        case = {
-            "case_id": ep["episode_id"].lower(),
-            "family": ep["layer"],
-            "repeat": 1,
-            "translation_uv_m": [round(z["lateral_mm"] / 1000 * math.cos(z["lateral_dir_rad"]), 7),
-                                 round(z["lateral_mm"] / 1000 * math.sin(z["lateral_dir_rad"]), 7)],
-            "rotation_uv_deg": [round(z["tilt_deg"] * math.cos(z["tilt_dir_rad"]), 4),
-                                round(z["tilt_deg"] * math.sin(z["tilt_dir_rad"]), 4)],
-            "friction_static": round(g["friction_static"] * z["friction_scale"], 4),
-            "friction_dynamic": round(g["friction_dynamic"] * z["friction_scale"], 4),
-            "initial_pose_seed": ep["initial_pose_seed"],
-            "tube_mass_kg": g["tube_mass_kg"],
-        }
+        case = runner_case(ep, group_by_id[ep["system_group_id"]]["params"])
         ep["case_sha256"] = canonical_hash(case)
         (args.output / "cases" / f"{case['case_id']}.json").write_text(json.dumps(case, indent=2) + "\n")
     order = sorted(episodes, key=lambda ep: (ep["block"], ep["episode_id"].rsplit("-e", 1)[1], ep["episode_id"]))
