@@ -1,0 +1,963 @@
+{
+ "layer": "fork-repair-e5-20261205",
+ "episodes": 28,
+ "roles": {
+  "recoverable_failure": 17,
+  "paired_control": 11
+ },
+ "strategies": {
+  "blind": {
+   "recoverable_failure": {
+    "done": 17,
+    "success": 0,
+    "pending": 0,
+    "cases": {
+     "v2-fam-a-g07-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.023331547872562218,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "strict_triangle_polygon_liner_overlap",
+       "strict_geometry_interpose_sweeps"
+      ]
+     },
+     "v2-fam-a-g12-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.01762663242122445,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g02-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.14391299862774187,
+      "failure_reasons": [
+       "insertion_depth",
+       "tube_axis_alignment",
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "minimum_contact_separation",
+       "strict_triangle_polygon_liner_overlap",
+       "strict_geometry_interpose_sweeps"
+      ]
+     },
+     "v2-fam-b-g02-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.017778671130157773,
+      "failure_reasons": [
+       "insertion_depth",
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g06-e04": {
+      "success": false,
+      "held_relative_slip_m": 0.01911146062134046,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g06-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.022100294992813456,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g06-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01864890531479083,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g08-e04": {
+      "success": false,
+      "held_relative_slip_m": 0.014964318031582973,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "minimum_contact_separation"
+      ]
+     },
+     "v2-fam-b-g08-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01862628620460949,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g12-e05": {
+      "success": false,
+      "held_relative_slip_m": 0.018966582350093908,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g12-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.019161400547042746,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "minimum_contact_separation",
+       "strict_triangle_polygon_liner_overlap",
+       "strict_geometry_interpose_sweeps"
+      ]
+     },
+     "v2-fam-c-g08-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.016290055821918812,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g10-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01668571179063269,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g11-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.015615472236805808,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g11-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.019239657054164114,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g12-e04": {
+      "success": false,
+      "held_relative_slip_m": 0.016693957204191968,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g12-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01032828319611612,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     }
+    }
+   },
+   "paired_control": {
+    "done": 11,
+    "success": 11,
+    "pending": 0,
+    "cases": {
+     "v2-fam-b-g02-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0004163228256560927,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00041138389417464034,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00047706152661768336,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00030772485496332436,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0002625328026601298,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0001839743549080786,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00036799396206984653,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g10-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00023151874442827947,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g11-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00022070650577044406,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00034714429400402324,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00037586197614335556,
+      "failure_reasons": []
+     }
+    }
+   }
+  },
+  "oracle": {
+   "recoverable_failure": {
+    "done": 17,
+    "success": 15,
+    "pending": 0,
+    "cases": {
+     "v2-fam-a-g07-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.009435832270988057,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-a-g12-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.017111686936482896,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g02-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.0005337845344594971,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g02-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.0004163228256560927,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e04": {
+      "success": true,
+      "held_relative_slip_m": 0.00041138389417464034,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.00035763807829263726,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.0002970292219874219,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e04": {
+      "success": true,
+      "held_relative_slip_m": 0.00030772485496332436,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.0002625328026601298,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e05": {
+      "success": true,
+      "held_relative_slip_m": 0.0005125099937827281,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.00039519929666321894,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g08-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.00037099043542220477,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g10-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.0003544707473010436,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g11-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.00041927483402653704,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g11-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.0002694619886748024,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e04": {
+      "success": true,
+      "held_relative_slip_m": 0.00034714429400402324,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.00037586197614335556,
+      "failure_reasons": []
+     }
+    }
+   },
+   "paired_control": {
+    "done": 11,
+    "success": 11,
+    "pending": 0,
+    "cases": {
+     "v2-fam-b-g02-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0004163228256560927,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00041138389417464034,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00047706152661768336,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00030772485496332436,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0002625328026601298,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0001839743549080786,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00036799396206984653,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g10-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00023151874442827947,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g11-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00022070650577044406,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00034714429400402324,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00037586197614335556,
+      "failure_reasons": []
+     }
+    }
+   }
+  },
+  "oracle-hole": {
+   "recoverable_failure": {
+    "done": 17,
+    "success": 17,
+    "pending": 0,
+    "cases": {
+     "v2-fam-a-g07-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.000994824710405534,
+      "failure_reasons": []
+     },
+     "v2-fam-a-g12-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.0016022834038236092,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g02-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.0005337845344594971,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g02-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.0004163228256560927,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e04": {
+      "success": true,
+      "held_relative_slip_m": 0.00041138389417464034,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.00035763807829263726,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.0002970292219874219,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e04": {
+      "success": true,
+      "held_relative_slip_m": 0.00030772485496332436,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.0002625328026601298,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e05": {
+      "success": true,
+      "held_relative_slip_m": 0.0005125099937827281,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.00039519929666321894,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g08-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.00036799396206984653,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g10-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.00033992658663728774,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g11-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.00041927483402653704,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g11-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.0002694619886748024,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e04": {
+      "success": true,
+      "held_relative_slip_m": 0.00034714429400402324,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e07": {
+      "success": true,
+      "held_relative_slip_m": 0.00037586197614335556,
+      "failure_reasons": []
+     }
+    }
+   },
+   "paired_control": {
+    "done": 11,
+    "success": 11,
+    "pending": 0,
+    "cases": {
+     "v2-fam-b-g02-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0004163228256560927,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00041138389417464034,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00047706152661768336,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00030772485496332436,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0002625328026601298,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0001839743549080786,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00036799396206984653,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g10-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00023151874442827947,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g11-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00022070650577044406,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00034714429400402324,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00037586197614335556,
+      "failure_reasons": []
+     }
+    }
+   }
+  },
+  "full": {
+   "recoverable_failure": {
+    "done": 17,
+    "success": 3,
+    "pending": 0,
+    "cases": {
+     "v2-fam-a-g07-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.03707553300364198,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-a-g12-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.00178792207616322,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g02-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.02240219408119747,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "strict_triangle_polygon_liner_overlap",
+       "strict_geometry_interpose_sweeps"
+      ]
+     },
+     "v2-fam-b-g02-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01891396183945961,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "minimum_contact_separation"
+      ]
+     },
+     "v2-fam-b-g06-e04": {
+      "success": false,
+      "held_relative_slip_m": 0.02193128463587725,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "minimum_contact_separation"
+      ]
+     },
+     "v2-fam-b-g06-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.023680971280645766,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "strict_triangle_polygon_liner_overlap",
+       "strict_geometry_interpose_sweeps"
+      ]
+     },
+     "v2-fam-b-g06-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.020352338168769638,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "strict_triangle_polygon_liner_overlap",
+       "strict_geometry_interpose_sweeps"
+      ]
+     },
+     "v2-fam-b-g08-e04": {
+      "success": true,
+      "held_relative_slip_m": 0.00030772485496332436,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01743647913103479,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g12-e05": {
+      "success": false,
+      "held_relative_slip_m": 0.02174647893088668,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g12-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.020886052193434826,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g08-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01912135133834352,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g10-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01874921348379661,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g11-e06": {
+      "success": true,
+      "held_relative_slip_m": 0.00041927483402653704,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g11-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.018206368125441116,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g12-e04": {
+      "success": false,
+      "held_relative_slip_m": 0.023385594782489916,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g12-e07": {
+      "success": false,
+      "held_relative_slip_m": null,
+      "failure_reasons": null
+     }
+    }
+   },
+   "paired_control": {
+    "done": 11,
+    "success": 11,
+    "pending": 0,
+    "cases": {
+     "v2-fam-b-g02-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0004163228256560927,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.00041138389417464034,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00047706152661768336,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.0003755960277476732,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0002905134475367482,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0001839743549080786,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00036799396206984653,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g10-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00023151874442827947,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g11-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0002345022539952013,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.0003708104404379029,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00037586197614335556,
+      "failure_reasons": []
+     }
+    }
+   }
+  },
+  "last": {
+   "recoverable_failure": {
+    "done": 17,
+    "success": 1,
+    "pending": 0,
+    "cases": {
+     "v2-fam-a-g07-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.020537405088428908,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-a-g12-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.02109262992098695,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g02-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.015104977346162613,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g02-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.022143397670845246,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "strict_triangle_polygon_liner_overlap",
+       "strict_geometry_interpose_sweeps"
+      ]
+     },
+     "v2-fam-b-g06-e04": {
+      "success": false,
+      "held_relative_slip_m": 0.018951448780847206,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g06-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.0171065044376765,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g06-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01844680293717682,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g08-e04": {
+      "success": false,
+      "held_relative_slip_m": 0.017306735415639894,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g08-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.018873964403457923,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-b-g12-e05": {
+      "success": true,
+      "held_relative_slip_m": 0.0005125099937827281,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.01765736496909276,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g08-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.011531525877138217,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g10-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.009318823140054172,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g11-e06": {
+      "success": false,
+      "held_relative_slip_m": 0.013416079216023717,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "minimum_contact_separation",
+       "strict_triangle_polygon_liner_overlap",
+       "strict_geometry_interpose_sweeps"
+      ]
+     },
+     "v2-fam-c-g11-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.0168504562654348,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g12-e04": {
+      "success": false,
+      "held_relative_slip_m": 0.02013330943681801,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction",
+       "minimum_contact_separation"
+      ]
+     },
+     "v2-fam-c-g12-e07": {
+      "success": false,
+      "held_relative_slip_m": 0.015643516569137227,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     }
+    }
+   },
+   "paired_control": {
+    "done": 11,
+    "success": 10,
+    "pending": 0,
+    "cases": {
+     "v2-fam-b-g02-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0006230966463120583,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.0004867345165243466,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g06-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.000556246200027482,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.000439584100854657,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00043306244120314103,
+      "failure_reasons": []
+     },
+     "v2-fam-b-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0005302146501460229,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g08-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0005437673379803581,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g10-e08": {
+      "success": false,
+      "held_relative_slip_m": 0.008808536374207886,
+      "failure_reasons": [
+       "held_relative_slip",
+       "bilateral_contact_fraction"
+      ]
+     },
+     "v2-fam-c-g11-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.0003504754216756312,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e01": {
+      "success": true,
+      "held_relative_slip_m": 0.0004027369365451062,
+      "failure_reasons": []
+     },
+     "v2-fam-c-g12-e08": {
+      "success": true,
+      "held_relative_slip_m": 0.00045722550778902916,
+      "failure_reasons": []
+     }
+    }
+   }
+  }
+ }
+}

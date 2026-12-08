@@ -1,0 +1,215 @@
+{
+  "episodes": 150,
+  "nominal_hole_offset_mae_mm": 0.13590000000000002,
+  "q0": {
+    "hole_offset_mae_mm": 0.15330591959263884,
+    "tube_position_error_mm": 1.9891819214473927,
+    "hole_offset_u_sign_accuracy": 0.6571428571428571,
+    "wall_contact_auroc": 0.8827543424317618,
+    "slip_in_window_auroc": 0.9811912225705329,
+    "wall_began_auroc": 0.9741641337386018,
+    "success_auroc": 0.8435978835978836,
+    "success_brier": 0.12389539418858708,
+    "direction_pair_order_accuracy": 0.6,
+    "direction_pair_mean_gap_mm": 0.03176714689464818
+  },
+  "q1": {
+    "hole_offset_mae_mm": 0.15344173920391424,
+    "tube_position_error_mm": 1.9555892181979282,
+    "hole_offset_u_sign_accuracy": 0.6285714285714286,
+    "wall_contact_auroc": 0.8839950372208437,
+    "slip_in_window_auroc": 0.982046166999145,
+    "wall_began_auroc": 0.9728343465045592,
+    "success_auroc": 0.8431746031746031,
+    "success_brier": 0.12412375500212482,
+    "direction_pair_order_accuracy": 0.6,
+    "direction_pair_mean_gap_mm": 0.03137897184981484
+  },
+  "direction_pairs": 10,
+  "positive_rates": {
+    "wall_contact": 0.17333333333333334,
+    "slip_in_window": 0.19333333333333333,
+    "success": 0.7,
+    "wall_began": 0.37333333333333335
+  },
+  "by_query_fraction": {
+    "0.00": {
+      "episodes": 30,
+      "nominal_hole_offset_mae_mm": 0.1359,
+      "q0": {
+        "hole_offset_mae_mm": 0.13750079338014748,
+        "tube_position_error_mm": 2.209314011942025,
+        "hole_offset_u_sign_accuracy": 0.5714285714285714,
+        "wall_contact_auroc": null,
+        "slip_in_window_auroc": null,
+        "wall_began_auroc": null,
+        "success_auroc": 0.5079365079365079,
+        "success_brier": 0.21157905598577537,
+        "direction_pair_order_accuracy": 0.0,
+        "direction_pair_mean_gap_mm": 0.0
+      },
+      "q1": {
+        "hole_offset_mae_mm": 0.13714249085215183,
+        "tube_position_error_mm": 2.0887887641955354,
+        "hole_offset_u_sign_accuracy": 0.5714285714285714,
+        "wall_contact_auroc": null,
+        "slip_in_window_auroc": null,
+        "wall_began_auroc": null,
+        "success_auroc": 0.49206349206349204,
+        "success_brier": 0.2115337427546983,
+        "direction_pair_order_accuracy": 0.0,
+        "direction_pair_mean_gap_mm": 0.0
+      },
+      "direction_pairs": 2,
+      "positive_rates": {
+        "wall_contact": 0.0,
+        "slip_in_window": 0.0,
+        "success": 0.7,
+        "wall_began": 0.0
+      }
+    },
+    "0.25": {
+      "episodes": 30,
+      "nominal_hole_offset_mae_mm": 0.1359,
+      "q0": {
+        "hole_offset_mae_mm": 0.14010409951384703,
+        "tube_position_error_mm": 1.70850964253124,
+        "hole_offset_u_sign_accuracy": 0.5714285714285714,
+        "wall_contact_auroc": null,
+        "slip_in_window_auroc": null,
+        "wall_began_auroc": null,
+        "success_auroc": 0.48677248677248675,
+        "success_brier": 0.20992031929069319,
+        "direction_pair_order_accuracy": 0.0,
+        "direction_pair_mean_gap_mm": 0.0
+      },
+      "q1": {
+        "hole_offset_mae_mm": 0.1399032104935784,
+        "tube_position_error_mm": 1.537491879387391,
+        "hole_offset_u_sign_accuracy": 0.5714285714285714,
+        "wall_contact_auroc": null,
+        "slip_in_window_auroc": null,
+        "wall_began_auroc": null,
+        "success_auroc": 0.4973544973544973,
+        "success_brier": 0.20990211337449907,
+        "direction_pair_order_accuracy": 0.0,
+        "direction_pair_mean_gap_mm": 0.0
+      },
+      "direction_pairs": 2,
+      "positive_rates": {
+        "wall_contact": 0.0,
+        "slip_in_window": 0.0,
+        "success": 0.7,
+        "wall_began": 0.0
+      }
+    },
+    "0.50": {
+      "episodes": 30,
+      "nominal_hole_offset_mae_mm": 0.1359,
+      "q0": {
+        "hole_offset_mae_mm": 0.15517543867382377,
+        "tube_position_error_mm": 2.447256181609119,
+        "hole_offset_u_sign_accuracy": 0.5714285714285714,
+        "wall_contact_auroc": 0.8557692307692307,
+        "slip_in_window_auroc": 1.0,
+        "wall_began_auroc": 0.9305555555555556,
+        "success_auroc": 0.8783068783068783,
+        "success_brier": 0.12636487782881442,
+        "direction_pair_order_accuracy": 1.0,
+        "direction_pair_mean_gap_mm": 0.005730560159248475
+      },
+      "q1": {
+        "hole_offset_mae_mm": 0.15491362792527558,
+        "tube_position_error_mm": 2.676226516537525,
+        "hole_offset_u_sign_accuracy": 0.5714285714285714,
+        "wall_contact_auroc": 0.8557692307692307,
+        "slip_in_window_auroc": 1.0,
+        "wall_began_auroc": 0.9236111111111112,
+        "success_auroc": 0.8783068783068783,
+        "success_brier": 0.1280576060062611,
+        "direction_pair_order_accuracy": 1.0,
+        "direction_pair_mean_gap_mm": 0.005746644968146222
+      },
+      "direction_pairs": 2,
+      "positive_rates": {
+        "wall_contact": 0.13333333333333333,
+        "slip_in_window": 0.23333333333333334,
+        "success": 0.7,
+        "wall_began": 0.2
+      }
+    },
+    "0.75": {
+      "episodes": 30,
+      "nominal_hole_offset_mae_mm": 0.1359,
+      "q0": {
+        "hole_offset_mae_mm": 0.16594397349094145,
+        "tube_position_error_mm": 1.8987402026221358,
+        "hole_offset_u_sign_accuracy": 0.7142857142857143,
+        "wall_contact_auroc": 0.6956521739130435,
+        "slip_in_window_auroc": 1.0,
+        "wall_began_auroc": 0.6772486772486772,
+        "success_auroc": 0.9894179894179894,
+        "success_brier": 0.06205660804687895,
+        "direction_pair_order_accuracy": 1.0,
+        "direction_pair_mean_gap_mm": 0.0011173744777302
+      },
+      "q1": {
+        "hole_offset_mae_mm": 0.16665284053762036,
+        "tube_position_error_mm": 1.7418888429675128,
+        "hole_offset_u_sign_accuracy": 0.5714285714285714,
+        "wall_contact_auroc": 0.6832298136645962,
+        "slip_in_window_auroc": 1.0,
+        "wall_began_auroc": 0.6825396825396826,
+        "success_auroc": 0.9894179894179894,
+        "success_brier": 0.06105503996479181,
+        "direction_pair_order_accuracy": 1.0,
+        "direction_pair_mean_gap_mm": 0.0003353828822891189
+      },
+      "direction_pairs": 2,
+      "positive_rates": {
+        "wall_contact": 0.23333333333333334,
+        "slip_in_window": 0.36666666666666664,
+        "success": 0.7,
+        "wall_began": 0.7
+      }
+    },
+    "1.00": {
+      "episodes": 30,
+      "nominal_hole_offset_mae_mm": 0.1359,
+      "q0": {
+        "hole_offset_mae_mm": 0.1678052929044344,
+        "tube_position_error_mm": 1.6820895685324426,
+        "hole_offset_u_sign_accuracy": 0.8571428571428571,
+        "wall_contact_auroc": 0.5155555555555555,
+        "slip_in_window_auroc": 1.0,
+        "wall_began_auroc": 0.8275862068965517,
+        "success_auroc": 1.0,
+        "success_brier": 0.009556109790773435,
+        "direction_pair_order_accuracy": 1.0,
+        "direction_pair_mean_gap_mm": 0.1519877998362622
+      },
+      "q1": {
+        "hole_offset_mae_mm": 0.16859652621094498,
+        "tube_position_error_mm": 1.7335500879016785,
+        "hole_offset_u_sign_accuracy": 0.8571428571428571,
+        "wall_contact_auroc": 0.5422222222222223,
+        "slip_in_window_auroc": 1.0,
+        "wall_began_auroc": 0.8275862068965517,
+        "success_auroc": 1.0,
+        "success_brier": 0.010070272910373766,
+        "direction_pair_order_accuracy": 1.0,
+        "direction_pair_mean_gap_mm": 0.15081283139863888
+      },
+      "direction_pairs": 2,
+      "positive_rates": {
+        "wall_contact": 0.5,
+        "slip_in_window": 0.36666666666666664,
+        "success": 0.7,
+        "wall_began": 0.9666666666666667
+      }
+    }
+  },
+  "checkpoint": "runs/mainline/E4-e4_systems6-s0/best.pt",
+  "data": "data/mainline-r2-v2.1-p-sim_force",
+  "split": "test_composition"
+}

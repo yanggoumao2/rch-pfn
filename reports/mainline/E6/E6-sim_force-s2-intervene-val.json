@@ -1,0 +1,41 @@
+{
+  "episodes": 120,
+  "window_s": 0.5,
+  "slip": {
+    "episodes": 38,
+    "p_slip_in_window": {
+      "key_mean_shift": 0.02267183598719145,
+      "control_mean_shift": 0.01059667844521372,
+      "key_exceeds_control": 0.5263157894736842,
+      "peak_to_onset_median_s": 0.480208333441988,
+      "uniform_to_onset_median_s": 2.567002688112458
+    },
+    "p_success": {
+      "key_mean_shift": 0.02774331493817858,
+      "control_mean_shift": 0.019740719954777313,
+      "key_exceeds_control": 0.6052631578947368,
+      "peak_to_onset_median_s": 0.5500000001086542,
+      "uniform_to_onset_median_s": 2.567002688112458
+    }
+  },
+  "wall": {
+    "episodes": 98,
+    "p_wall_contact": {
+      "key_mean_shift": 0.01566635513184022,
+      "control_mean_shift": 0.009694823310995589,
+      "key_exceeds_control": 0.673469387755102,
+      "peak_to_onset_median_s": 1.2333333334419878,
+      "uniform_to_onset_median_s": 3.0726571833195635
+    },
+    "p_success": {
+      "key_mean_shift": 0.012417255915055166,
+      "control_mean_shift": 0.005109880551961916,
+      "key_exceeds_control": 0.7244897959183674,
+      "peak_to_onset_median_s": 1.0020833334419876,
+      "uniform_to_onset_median_s": 3.0726571833195635
+    }
+  },
+  "checkpoint": "runs/mainline/E6-sim_force-s2/best.pt",
+  "data": "data/mainline-r2-v2.1-p-sim_force",
+  "split": "val"
+}
