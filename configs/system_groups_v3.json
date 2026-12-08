@@ -1,0 +1,20 @@
+{
+  "protocol": "v3",
+  "seed": 20261207,
+  "blocks": 1,
+  "design": "docs/主线实验体系.md, 数据设计 v3; probe geometry from artifacts/p-layer-v3-geom-20261207 (2026-12-07)",
+  "runner": "insertion_probe_v3.py from scripts/p_layer_v3/make_probe_runner.py --touch-uv-mm 0.8,0 -0.8,0 0,0.8 0,-0.8 --touch-mm 11 --clear-mm 3",
+  "hole_radius_mm": 1.5,
+  "tilt_max_deg": 0.5,
+  "group_mu_static": [0.75, 0.95],
+  "friction_scale": [0.55, 1.0],
+  "direction_pair_mm": [0.6, 1.5],
+  "prefix_pair": {"u_max_mm": 0.1, "v_abs_mm": [0.45, 0.6]},
+  "heldout_composition": {
+    "r_min_mm": 1.1,
+    "sector_centre_deg": 0.0,
+    "sector_half_width_deg": 45.0,
+    "friction_scale": [0.55, 0.65],
+    "meaning": "large +u hole offset together with low friction; each factor appears in training, the combination never"
+  }
+}

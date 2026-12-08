@@ -32,7 +32,10 @@ run_case() {  # run_case CASE PREPARED
     mkdir -p "$run"
     local runner; runner=$(cat "$LAYER/runner.txt" 2>/dev/null || echo insertion_perturbation_pilot.py)
     [[ -f "$LAYER/cases/$id.repair.json" ]] && extra="--repair /work/$rel/cases/$id.repair.json"
-    local cmd="/work/runtime/venv/bin/python /work/$rel/source/$runner --prepared $prepared --output /work/$rel/runs/$id/episode --case /work/$rel/cases/$id.json $RUNNER_ARGS $extra"
+    # Optional LAYER/sim_env.txt: environment assignments for the runner, e.g. single-threaded
+    # numpy/scipy BLAS (OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1); PhysX threads are unaffected.
+    local env_prefix=""; [[ -f "$LAYER/sim_env.txt" ]] && env_prefix="$(tr '\n' ' ' < "$LAYER/sim_env.txt")"
+    local cmd="$env_prefix/work/runtime/venv/bin/python /work/$rel/source/$runner --prepared $prepared --output /work/$rel/runs/$id/episode --case /work/$rel/cases/$id.json $RUNNER_ARGS $extra"
     exec 9>"$LOCK"; flock 9
     start=$(date +%s)
     log "start $id"
@@ -43,7 +46,9 @@ run_case() {  # run_case CASE PREPARED
         kill -0 "$pid" 2>/dev/null || break
         sleep 5
     done
-    sleep 90; flock -u 9; exec 9>&-
+    # Hold the startup lock a while after "app ready" (stage setup is CPU heavy); a layer may
+    # shorten it with LAYER/startup_hold_s.txt.
+    sleep "$(cat "$LAYER/startup_hold_s.txt" 2>/dev/null || echo 90)"; flock -u 9; exec 9>&-
     wait "$pid"; code=$?
     log "end $id exit=$code elapsed=$(( $(date +%s) - start ))s outcome=$([[ -f $run/episode/outcome.json ]] && echo yes || echo no)"
 }

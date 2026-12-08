@@ -59,7 +59,16 @@ PHASES = (
     "withdraw",
     "lift_clear",
     "settle",
+    # Protocol v3 scripted touches (scripts/p_layer_v3/make_probe_runner.py), appended so the
+    # ids of the phases above stay fixed.
+    "approach",
+    "probe_realign",
+    "probe_descend",
+    "probe_dwell",
+    "probe_retreat",
 )
+HELD_PHASES = ("descend_from_above", "approach", "probe_realign", "probe_descend", "probe_dwell",
+               "probe_retreat", "insert", "seat")
 _PHASE_IDS = {name: index for index, name in enumerate(PHASES)}
 JOINTS = [f"panda_joint{i}" for i in range(1, 8)] + ["panda_finger_joint1", "panda_finger_joint2"]
 BODY_SUFFIXES = [f"/panda_link{index}" for index in range(9)] + [
@@ -320,7 +329,7 @@ def _hand_slip(samples: list[dict]) -> tuple[np.ndarray, np.ndarray]:
     rotation = _rotation(np.asarray([row["hand_orientation_wxyz"] for row in samples]))
     relative = np.einsum("tji,tj->ti", rotation, tube - hand)
     slip = np.linalg.norm(relative - relative[start], axis=1)
-    held = np.asarray([name in ("descend_from_above", "insert", "seat") for name in phases])
+    held = np.asarray([name in HELD_PHASES for name in phases])
     times = np.asarray([row["time_s"] for row in samples], dtype=np.float64)
     return times[held], slip[held]
 
@@ -675,6 +684,8 @@ def import_system_group_runs(
             report["missing"].append(case_id)
             continue
         reason = physics_sanity(json.loads((run / "outcome.json").read_text(encoding="utf-8")))
+        if not reason and not (run / "motion.json").exists():
+            reason = "no motion.json (the runner ended before writing it)"
         if reason:
             report["excluded"].append({"case": run.parent.name, "reason": reason})
             continue
