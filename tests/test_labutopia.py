@@ -304,7 +304,11 @@ def test_several_query_fractions_give_one_record_each(tmp_path):
 
 
 def test_negative_query_fractions_cut_between_touches():
-    from rch_pfn.data.labutopia import _query_cutoff_indices, query_episode_id, split_query_episode_id
+    from rch_pfn.data.labutopia import (
+        _query_cutoff_indices,
+        query_episode_id,
+        split_query_episode_id,
+    )
 
     # approach, then 4 touches (descend, dwell, retreat, realign between), then the insert.
     phases = ["approach"] * 2
