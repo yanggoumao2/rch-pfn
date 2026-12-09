@@ -301,3 +301,28 @@ def test_several_query_fractions_give_one_record_each(tmp_path):
     legacy["model"]["recorder_query_fraction"] = 0.5
     assert config_from_dict(legacy).model.recorder_query_fractions == [0.5]
 
+
+
+def test_negative_query_fractions_cut_between_touches():
+    from rch_pfn.data.labutopia import _query_cutoff_indices, query_episode_id, split_query_episode_id
+
+    # approach, then 4 touches (descend, dwell, retreat, realign between), then the insert.
+    phases = ["approach"] * 2
+    for k in range(4):
+        if k:
+            phases += ["probe_realign"] * 2
+        phases += ["probe_descend"] * 2 + ["probe_dwell"] * 2 + ["probe_retreat"] * 2
+    phases += ["probe_realign"] * 2 + ["insert"] * 4 + ["seat"] * 2
+    frames = [{"phase": name, "time": 0.1 * i} for i, name in enumerate(phases)]
+    retreat_ends = [i for i, name in enumerate(phases) if name == "probe_retreat" and phases[i + 1] != "probe_retreat"]
+    for fraction, touch in ((-0.75, 1), (-0.5, 2), (-0.25, 3)):
+        visible, cutoff = _query_cutoff_indices(frames, "insert", fraction)
+        assert visible[-1] == retreat_ends[touch - 1] and cutoff == pytest.approx(frames[retreat_ends[touch - 1]]["time"])
+    visible, _ = _query_cutoff_indices(frames, "insert", 0.0)
+    assert phases[visible[-1]] == "insert" and visible[-1] > retreat_ends[-1]
+    with pytest.raises(ValueError):
+        _query_cutoff_indices(frames, "insert", -0.4)  # not after a whole touch
+    config = labutopia_config("sim_force", recorder_query_phase="insert", recorder_query_fractions=[-0.5, -0.25, 0.0, 1.0])
+    assert query_episode_id("e01", -0.25, config) == "e01-qm025"
+    assert split_query_episode_id("e01-qm025") == ("e01", -0.25)
+    assert split_query_episode_id("g01-pair-x") == ("g01-pair-x", None)

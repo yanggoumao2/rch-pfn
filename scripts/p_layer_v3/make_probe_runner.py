@@ -24,6 +24,24 @@ tube then moves at clear height onto the believed hole axis and inserts along it
   {"hole_correction_world": 4x4 | "true" (the run's real hole) | omitted (nominal),
    "hand_to_tube": 4x4 | omitted (the grasp-time calibration)}
 
+Hidden grasp error (protocol v3h): a case may carry ``hand_tip_offset_uv_m`` [a, b]. The tube
+spawns between the open fingers tilted about the grasp centre (the point between the finger
+pads, about 157 mm above the tip), so that once gripped its tip is off by (a, b) in the nominal
+hole u/v axes at the insertion pose; the controller plans every motion with the grasp it
+believes (the measured hand-to-tube pose with the spawn tilt removed), so its commands do not
+depend on the tilt, the tip is off and the tube axis is tilted against the bore (0.1 deg per
+0.27 mm). How much of the tilt survives the grip is in the outputs (hand_error). A touch at
+one depth sees only the tip-to-hole offset, which mixes the hole offset and the tilt; the
+depth-dependent wall contact of the insertion separates them, so the early touches have to be
+reread under the inferred tilt. Without the key nothing changes.
+
+The first v3h build planned with the measured grasp minus the spawn tilt; the probe of
+2026-12-09 showed that the grip only partly keeps the tilt (and turns it), so that belief still
+varied with the tilt and leaked it into the commands. With ``--nominal-grasp`` (from
+nominal_grasp.py: the mean measured grasp of the v3 runs) every run plans with that one fixed
+calibration instead; the hidden in-hand error is then the measured grasp relative to it, written
+to hand_error (tip_error_uv_m, tip_error_axial_m, axis_tilt_deg) for the labels.
+
 The output equals the input except for the patches below, each of which must apply exactly
 once. The schedule (and any repair plan) is stored in motion.json and outcome.json under "probe".
 """
@@ -204,7 +222,76 @@ PROBE_PLAN = '''
     records = []
 '''
 
+HAND_SPAWN = """    initial_tube_world = start_perturbation @ initial_tube_world
+    # --- P-layer v3h hidden grasp error (rch-pfn scripts/p_layer_v3/make_probe_runner.py) ---
+    # The tube spawns between the open fingers tilted about the grasp centre (tube frame; the
+    # point between the pads, measured on the v3 runs) so that at the insertion pose (the
+    # orientation of nominal_initial_tube_world, kept by every planned motion) its tip is off by
+    # hand_tip_offset_uv_m in the nominal hole u/v axes. The fingers then close on it as usual.
+    hand_error_matrix = np.eye(4)
+    hand_error = None
+    if case.get('hand_tip_offset_uv_m') is not None:
+        grasp_centre = np.array([0., 0., .031])
+        tip = np.array([0., 0., -.126, 1.])
+        lever = float(np.linalg.norm(tip[:3]-grasp_centre))
+        tube_rotation = nominal_initial_tube_world[:3, :3]
+        tip_offset = u_axis*case['hand_tip_offset_uv_m'][0]+v_axis*case['hand_tip_offset_uv_m'][1]
+        rotvec_world = np.cross(tip_offset, tube_rotation[:, 2])/lever
+        hand_error_matrix[:3, :3] = Rotation.from_rotvec(tube_rotation.T@rotvec_world).as_matrix()
+        hand_error_matrix[:3, 3] = grasp_centre-hand_error_matrix[:3, :3]@grasp_centre
+        initial_tube_world = initial_tube_world @ hand_error_matrix
+        actual_offset = tube_rotation@(hand_error_matrix@tip-tip)[:3]
+        hand_error = {'hand_tip_offset_uv_m': list(case['hand_tip_offset_uv_m']),
+                      'tilt_deg': float(np.degrees(np.linalg.norm(rotvec_world))),
+                      'grasp_centre_tube_m': grasp_centre.tolist(), 'grasp_to_tip_m': lever,
+                      'spawn_tip_offset_uv_m': [float(actual_offset@u_axis), float(actual_offset@v_axis)],
+                      'spawn_tip_offset_axial_m': float(actual_offset@nominal_down),
+                      'hand_error_tube': hand_error_matrix.tolist()}
+"""
+
+HAND_ERROR = """    hand_to_tube = np.linalg.inv(observed_matrix(-4)) @ observed_matrix(-1)
+    # --- P-layer v3h: the grasp the controller plans with. With a nominal grasp built in
+    # (--nominal-grasp) every run plans with that one fixed calibration, so the commands depend
+    # neither on the spawn tilt nor on how the grip settled; the hidden in-hand error is the
+    # measured grasp relative to it. Otherwise (first v3h build) the measured grasp with the spawn
+    # tilt removed, which still let the commands vary with the tilt (probe of 2026-12-09).
+    # Without the case key and without a nominal grasp nothing changes.
+    measured_hand_to_tube = hand_to_tube.copy()
+    NOMINAL_HAND_TO_TUBE = __NOMINAL_GRASP__
+    if NOMINAL_HAND_TO_TUBE is not None:
+        hand_to_tube = np.asarray(NOMINAL_HAND_TO_TUBE, dtype=float)
+    else:
+        hand_to_tube = measured_hand_to_tube @ np.linalg.inv(hand_error_matrix)
+    if hand_error is not None or NOMINAL_HAND_TO_TUBE is not None:
+        # tip error at the insertion pose (tube orientation of nominal_initial_tube_world under the
+        # planning grasp), in the nominal hole u/v/down axes
+        grasp_tip = np.array([0., 0., -.126, 1.])
+        hand_rotation = nominal_initial_tube_world[:3, :3] @ hand_to_tube[:3, :3].T
+        tip_error = hand_rotation @ (measured_hand_to_tube @ grasp_tip - hand_to_tube @ grasp_tip)[:3]
+        axis_cos = float(np.clip(measured_hand_to_tube[:3, 2] @ hand_to_tube[:3, 2], -1., 1.))
+        hand_error = dict(hand_error or {})
+        hand_error.update({'planning_grasp': 'nominal' if NOMINAL_HAND_TO_TUBE is not None else 'measured_without_spawn_tilt',
+                           'measured_hand_to_tube': measured_hand_to_tube.tolist(),
+                           'believed_hand_to_tube': hand_to_tube.tolist(),
+                           'tip_error_uv_m': [float(tip_error @ u_axis), float(tip_error @ v_axis)],
+                           'tip_error_axial_m': float(tip_error @ nominal_down),
+                           'axis_tilt_deg': float(np.degrees(np.arccos(axis_cos)))})
+    report('hand-error', hand_error=hand_error)
+"""
+
 PATCHES = [
+    ("    hand_to_tube = np.linalg.inv(observed_matrix(-4)) @ observed_matrix(-1)\n", HAND_ERROR),
+    ("    initial_tube_world = start_perturbation @ initial_tube_world\n", HAND_SPAWN),
+    ("               'friction_static', 'friction_dynamic', 'initial_pose_seed', 'tube_mass_kg'}\n"
+     "    required = allowed - {'friction_static', 'friction_dynamic', 'initial_pose_seed', 'tube_mass_kg'}\n",
+     "               'friction_static', 'friction_dynamic', 'initial_pose_seed', 'tube_mass_kg',\n"
+     "               'hand_tip_offset_uv_m'}\n"
+     "    required = allowed - {'friction_static', 'friction_dynamic', 'initial_pose_seed', 'tube_mass_kg',\n"
+     "                          'hand_tip_offset_uv_m'}\n"),
+    ("    if 'initial_pose_seed' in value:\n",
+     "    if 'hand_tip_offset_uv_m' in value:\n"
+     "        result['hand_tip_offset_uv_m'] = pair('hand_tip_offset_uv_m', .003)\n"
+     "    if 'initial_pose_seed' in value:\n"),
     ("parser.add_argument('--prepare-only', action='store_true',\n",
      "parser.add_argument('--repair', type=Path,\n"
      "                    help='E5 v3 insertion plan JSON (rch-pfn scripts/p_layer_v3)')\n"
@@ -226,15 +313,17 @@ PATCHES = [
      "r['phase'] in ('hold','descend_from_above','insert','seat','approach','probe_realign',"
      "'probe_descend','probe_dwell','probe_retreat')]"),
     ("    result = {\n        'success': experiment_success,\n",
-     "    result = {\n        'probe': probe,\n        'success': experiment_success,\n"),
-    ("    motion = {\n", "    motion = {\n        'probe': probe,\n"),
+     "    result = {\n        'probe': probe,\n        'hand_error': hand_error,\n        'success': experiment_success,\n"),
+    ("    motion = {\n", "    motion = {\n        'probe': probe,\n        'hand_error': hand_error,\n"),
 ]
 
 
-def build(source: str, touches_uv_m: list[list[float]], clear_m: float, touch_m: float) -> str:
+def build(source: str, touches_uv_m: list[list[float]], clear_m: float, touch_m: float,
+          nominal_grasp: list[list[float]] | None = None) -> str:
     plan = (PROBE_PLAN.replace("__TOUCHES__", json.dumps(touches_uv_m))
             .replace("__CLEAR__", repr(clear_m)).replace("__TOUCH__", repr(touch_m)))
-    patches = [(old, new.replace(PROBE_PLAN, plan)) for old, new in PATCHES]
+    hand_error = HAND_ERROR.replace("__NOMINAL_GRASP__", json.dumps(nominal_grasp) if nominal_grasp else "None")
+    patches = [(old, new.replace(PROBE_PLAN, plan).replace(HAND_ERROR, hand_error)) for old, new in PATCHES]
     for old, new in patches:
         count = source.count(old)
         if count != 1:
@@ -251,7 +340,15 @@ def main() -> None:
                         help="lateral offset of each touch in the nominal hole frame, u,v in mm")
     parser.add_argument("--clear-mm", type=float, default=3.0, help="tip height above the mouth between touches")
     parser.add_argument("--touch-mm", type=float, default=5.0, help="tip depth below the mouth at a touch")
+    parser.add_argument("--nominal-grasp", type=Path,
+                        help="JSON with hand_to_tube (4x4, scripts/p_layer_v3/nominal_grasp.py): plan every "
+                             "run with this fixed grasp calibration instead of the measured one (protocol v3h)")
     args = parser.parse_args()
+    nominal = None
+    if args.nominal_grasp:
+        nominal = json.loads(args.nominal_grasp.read_text())["hand_to_tube"]
+        if len(nominal) != 4 or any(len(row) != 4 for row in nominal) or nominal[3] != [0.0, 0.0, 0.0, 1.0]:
+            raise SystemExit("nominal grasp must be a homogeneous 4x4 matrix")
     touches = [[float(x) / 1000 for x in item.split(",")] for item in args.touch_uv_mm]
     if not touches or any(len(t) != 2 or max(map(abs, t)) > .002 for t in touches):
         raise SystemExit("each touch needs u,v within 2 mm")
@@ -260,7 +357,7 @@ def main() -> None:
     if args.output.exists():
         raise SystemExit(f"refusing to overwrite {args.output}")
     args.output.write_text(build(args.source.read_text(encoding="utf-8"), touches,
-                                 args.clear_mm / 1000, args.touch_mm / 1000), encoding="utf-8")
+                                 args.clear_mm / 1000, args.touch_mm / 1000, nominal), encoding="utf-8")
 
 
 if __name__ == "__main__":

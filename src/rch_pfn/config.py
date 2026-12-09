@@ -142,8 +142,9 @@ class ModelConfig:
         if self.recorder_policy not in RECORDER_POLICIES:
             raise ValueError(f"recorder_policy must be one of {sorted(RECORDER_POLICIES)}")
         fractions = self.recorder_query_fractions
-        if not fractions or list(fractions) != sorted(set(fractions)) or not all(0 <= f <= 1 for f in fractions):
-            raise ValueError("recorder_query_fractions must be distinct, increasing values in [0, 1]")
+        # Negative values are queries between scripted touches (data/labutopia.py, _query_cutoff_indices).
+        if not fractions or list(fractions) != sorted(set(fractions)) or not all(-1 < f <= 1 for f in fractions):
+            raise ValueError("recorder_query_fractions must be distinct, increasing values in (-1, 1]")
         if not self.recorder_query_phase and list(fractions) != [0.0]:
             raise ValueError("recorder_query_fractions need recorder_query_phase")
         if self.recorder_success_label not in ("recorded", "task_outcome"):

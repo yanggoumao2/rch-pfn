@@ -151,12 +151,33 @@ def summarize(rows: list[dict]) -> dict:
             if np.linalg.norm(delta) >= 0.05:
                 complete.append((plus, minus, delta / np.linalg.norm(delta)))
         summary[f"{kind}_pairs"] = len(complete)
+        # Order accuracy saturates once beliefs follow the evidence, so the pair difference is
+        # also scored against the true one (believed minus true, mm), on all pairs and on pairs
+        # whose holes are close (true difference <= 1 mm), and the believed separation is
+        # reported next to the true one: before the touch that tells a prefix pair apart
+        # (queries between touches) the believed separation should be near zero.
+        close = [item for item in complete
+                 if np.linalg.norm(np.subtract(item[0]["true_offset_uv_mm"], item[1]["true_offset_uv_mm"])) <= 1.0]
+        summary[f"{kind}_pairs_close"] = len(close)
+        if complete:
+            summary[f"{kind}_pair_true_separation_mm"] = float(np.mean(
+                [np.linalg.norm(np.subtract(p["true_offset_uv_mm"], m["true_offset_uv_mm"])) for p, m, _ in complete]))
         for name in PASSES:
             if complete:
                 gaps = [float(np.dot(np.subtract(plus[name]["offset_uv_mm"], minus[name]["offset_uv_mm"]), d))
                         for plus, minus, d in complete]
                 summary[name][f"{kind}_pair_order_accuracy"] = float(np.mean([gap > 0 for gap in gaps]))
                 summary[name][f"{kind}_pair_mean_gap_mm"] = float(np.mean(gaps))
+
+                def diff_error(items):
+                    return float(np.mean([np.linalg.norm(
+                        np.subtract(p[name]["offset_uv_mm"], m[name]["offset_uv_mm"])
+                        - np.subtract(p["true_offset_uv_mm"], m["true_offset_uv_mm"])) for p, m, _ in items]))
+                summary[name][f"{kind}_pair_difference_error_mm"] = diff_error(complete)
+                summary[name][f"{kind}_pair_believed_separation_mm"] = float(np.mean(
+                    [np.linalg.norm(np.subtract(p[name]["offset_uv_mm"], m[name]["offset_uv_mm"])) for p, m, _ in complete]))
+                if close:
+                    summary[name][f"{kind}_pair_close_difference_error_mm"] = diff_error(close)
     summary["positive_rates"] = {key: float(np.mean([r[key] for r in rows])) for key in ("wall_contact", "slip_in_window", "success")}
     began = [r["wall_began"] for r in rows if r.get("wall_began") is not None]
     summary["positive_rates"]["wall_began"] = float(np.mean(began)) if began else None

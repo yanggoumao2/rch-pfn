@@ -382,7 +382,8 @@ def _diagnosis(motion: dict, outcome: dict, frames: list[dict], rows: list[dict]
             "station_axes_base": {"u": nominal_axes[:, 0].tolist(), "v": nominal_axes[:, 1].tolist(), "down": nominal_axes[:, 2].tolist()},
         })
     case = motion.get("case") if isinstance(motion.get("case"), dict) else {}
-    reference.update({key: case.get(key) for key in ("translation_uv_m", "rotation_uv_deg", "friction_static", "friction_dynamic", "initial_pose_seed")})
+    reference.update({key: case.get(key) for key in ("translation_uv_m", "rotation_uv_deg", "friction_static", "friction_dynamic", "initial_pose_seed",
+                                                   "hand_tip_offset_uv_m")})
 
     contact = np.zeros((n, n), np.int64)
     contact_valid = np.zeros((n, n), bool)
@@ -608,14 +609,19 @@ def import_labutopia_episode(
 
 
 def query_episode_id(episode_id: str, fraction: float, config: Config) -> str:
-    """The record id of a run queried at ``fraction``: suffixed -qNNN only when there are several."""
-    return episode_id if len(config.model.recorder_query_fractions) == 1 else f"{episode_id}-q{round(fraction * 100):03d}"
+    """The record id of a run queried at ``fraction``: suffixed -qNNN (-qmNNN when negative) only
+    when there are several."""
+    if len(config.model.recorder_query_fractions) == 1:
+        return episode_id
+    return f"{episode_id}-q{'m' if fraction < 0 else ''}{round(abs(fraction) * 100):03d}"
 
 
 def split_query_episode_id(record_id: str) -> tuple[str, float | None]:
     """Inverse of ``query_episode_id``: (run episode id, fraction or None)."""
     base, _, suffix = record_id.rpartition("-q")
-    return (base, int(suffix) / 100) if base and len(suffix) == 3 and suffix.isdigit() else (record_id, None)
+    sign = -1 if suffix.startswith("m") else 1
+    digits = suffix[1:] if sign < 0 else suffix
+    return (base, sign * int(digits) / 100) if base and len(digits) == 3 and digits.isdigit() else (record_id, None)
 
 
 # Protocol v2 split names -> dataset split names (the training loop reads train and val).
@@ -800,11 +806,28 @@ def task_outcome_success(outcome: dict[str, Any]) -> bool | None:
 
 
 def _query_cutoff_indices(frames: list[dict[str, Any]], phase: str, fraction: float) -> tuple[np.ndarray, float]:
-    """Raw frame indices visible at the query: those up to start(phase) + fraction * duration(phase)."""
+    """Raw frame indices visible at the query: those up to start(phase) + fraction * duration(phase).
+
+    A negative fraction is a query between the protocol-v3 scripted touches, before ``phase``:
+    with K touches (K contiguous probe_retreat segments), -j/K is the end of the retreat of touch
+    K - j, e.g. -0.5 after touch 2 of 4 and -0.25 after touch 3. The tube is then out of the bore,
+    so as at 0 % the current frame carries no contact; prefix pairs, identical up to touch 2,
+    should not be told apart at -0.5 and should be at -0.25.
+    """
     if phase not in _PHASE_IDS:
         raise ValueError(f"recorder_query_phase {phase!r} is not a registered LabUtopia phase")
     phases = [str(row.get("phase", "")) for row in frames]
     times = np.asarray([row["time"] for row in frames], dtype=np.float64)
+    if fraction < 0:
+        ends = [index for index, name in enumerate(phases)
+                if name == "probe_retreat" and (index + 1 == len(phases) or phases[index + 1] != "probe_retreat")]
+        touch = len(ends) + fraction * len(ends)
+        if not ends or abs(touch - round(touch)) > 1e-6 or round(touch) < 1:
+            raise ValueError(f"query fraction {fraction} does not fall after a touch of {len(ends)}")
+        last = ends[round(touch) - 1]
+        cutoff = float(times[last])
+        visible = np.flatnonzero(times <= cutoff + 1e-9)
+        return visible.astype(np.int64), cutoff
     members = [index for index, name in enumerate(phases) if name == phase]
     if not members:
         raise ValueError(f"episode has no {phase!r} phase to place the query in")
