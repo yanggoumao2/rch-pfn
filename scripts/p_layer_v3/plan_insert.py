@@ -46,6 +46,14 @@ def write_cases(args, lines: list, case: str, run: Path, source_case: dict, stag
         lines.append(f"{name} {stage}")
 
 
+def _planned_hole(hole, tilt: str) -> np.ndarray:
+    """The hole pose the insertion follows: the full belief, or its mouth with nominal (zero) tilt."""
+    hole = np.array(hole, dtype=np.float64)
+    if tilt == "nominal":
+        hole[3:] = 0.0
+    return hole
+
+
 def hole_plan(motion: dict, hole: np.ndarray) -> dict:
     origin, base = _task_frame(motion)
     tilt = base @ Rotation.from_rotvec(hole[3:]).as_matrix() @ base.T
@@ -64,6 +72,9 @@ def main() -> None:
     parser.add_argument("--baselines", nargs="*", default=["oracle_hole"])
     parser.add_argument("--only", nargs="*", help="restrict to these cases (smoke tests)")
     parser.add_argument("--constant", nargs="*", default=[], help="model labels that also get a <label>_mean strategy")
+    parser.add_argument("--tilt", choices=["belief", "nominal"], default="belief",
+                        help="nominal: insert along the believed hole mouth with the hole tilt left at nominal "
+                             "(zero), for model and _mean strategies; plan.json still records the full belief")
     args = parser.parse_args()
     episodes = json.loads((args.groups / "episodes.json").read_text())["episodes"]
     prepared = {g["system_group_id"]: g["prepared_stage"]
@@ -108,7 +119,7 @@ def main() -> None:
                 readers[label][split] = Model(checkpoint, data, split)
             hypothesis = readers[label][split].poses(spec["system_group_id"], spec["episode_id"].rsplit("-", 1)[-1],
                                                      args.fraction)
-            plans[label] = hole_plan(motion, hypothesis["hole"])
+            plans[label] = hole_plan(motion, _planned_hole(hypothesis["hole"], args.tilt))
             record["beliefs"][label] = hypothesis["hole"].tolist()
         source_case = json.loads((run.parent.parent.parent / "cases" / f"{run.parent.name}.json").read_text())
         write_cases(args, lines, case, run, source_case, prepared[spec["system_group_id"]], plans)
@@ -116,14 +127,14 @@ def main() -> None:
         records.append(record)
     constants = {}
     for label in args.constant:
-        mean = np.mean([r["beliefs"][label] for r in records], axis=0)
+        mean = _planned_hole(np.mean([r["beliefs"][label] for r in records], axis=0), args.tilt)
         constants[f"{label}_mean"] = mean.tolist()
         for case, run, source_case, stage, motion in planned:
             write_cases(args, lines, case, run, source_case, stage, {f"{label}_mean": hole_plan(motion, mean)})
     with (args.layer / "runlist.txt").open("a") as handle:
         handle.write("".join(line + "\n" for line in lines))
     (args.layer / "plan.json").write_text(json.dumps({
-        "fraction": args.fraction, "strategies": [*args.baselines, *models, *constants],
+        "fraction": args.fraction, "tilt": args.tilt, "strategies": [*args.baselines, *models, *constants],
         "models": {k: [str(v[0]), str(v[1])] for k, v in models.items()}, "constant_beliefs": constants,
         "episodes": records}, indent=2) + "\n")
     print(json.dumps({"episodes": len(records), "cases": len(lines)}))
