@@ -1,0 +1,159 @@
+{
+  "group": "v3-fam-A-g01",
+  "params": {
+    "family": "fam-A",
+    "liner_inner_diameter_m": 0.0224,
+    "friction_static": 0.8519,
+    "friction_dynamic": 0.707,
+    "tube_mass_kg": 0.06452,
+    "third_person_offset_m": [
+      -0.0215,
+      0.0132,
+      -0.0109
+    ],
+    "third_person_rotation_deg": [
+      0.153,
+      0.653,
+      1.336
+    ],
+    "scene_seed": 1031460114
+  },
+  "pad_uv": [
+    -0.2637942493480456,
+    0.9645789724075997
+  ],
+  "runs": [
+    {
+      "case_id": "v3-wprobe-h00-s00",
+      "hole_uv_mm": [
+        -0.0,
+        0.0
+      ],
+      "hand_shift_mm": [
+        0.0,
+        0.0
+      ],
+      "seed": 1209001
+    },
+    {
+      "case_id": "v3-wprobe-hx10-s00",
+      "hole_uv_mm": [
+        -0.263794,
+        0.964579
+      ],
+      "hand_shift_mm": [
+        0.0,
+        0.0
+      ],
+      "seed": 1209001
+    },
+    {
+      "case_id": "v3-wprobe-h00-sx10m",
+      "hole_uv_mm": [
+        -0.0,
+        0.0
+      ],
+      "hand_shift_mm": [
+        -1.0,
+        0.0
+      ],
+      "seed": 1209001
+    },
+    {
+      "case_id": "v3-wprobe-hx5-sx5m",
+      "hole_uv_mm": [
+        -0.131897,
+        0.482289
+      ],
+      "hand_shift_mm": [
+        -0.5,
+        0.0
+      ],
+      "seed": 1209001
+    },
+    {
+      "case_id": "v3-wprobe-h00-sx15m",
+      "hole_uv_mm": [
+        -0.0,
+        0.0
+      ],
+      "hand_shift_mm": [
+        -1.5,
+        0.0
+      ],
+      "seed": 1209001
+    },
+    {
+      "case_id": "v3-wprobe-h00-sx15",
+      "hole_uv_mm": [
+        -0.0,
+        0.0
+      ],
+      "hand_shift_mm": [
+        1.5,
+        0.0
+      ],
+      "seed": 1209001
+    },
+    {
+      "case_id": "v3-wprobe-h00-sy10",
+      "hole_uv_mm": [
+        -0.0,
+        0.0
+      ],
+      "hand_shift_mm": [
+        0.0,
+        1.0
+      ],
+      "seed": 1209001
+    },
+    {
+      "case_id": "v3-wprobe-hp10-s00",
+      "hole_uv_mm": [
+        -0.964579,
+        -0.263794
+      ],
+      "hand_shift_mm": [
+        0.0,
+        0.0
+      ],
+      "seed": 1209001
+    },
+    {
+      "case_id": "v3-wprobe-hx10-s00-again",
+      "hole_uv_mm": [
+        -0.263794,
+        0.964579
+      ],
+      "hand_shift_mm": [
+        0.0,
+        0.0
+      ],
+      "seed": 1209001
+    },
+    {
+      "case_id": "v3-wprobe-hx10-s00-s1",
+      "hole_uv_mm": [
+        -0.263794,
+        0.964579
+      ],
+      "hand_shift_mm": [
+        0.0,
+        0.0
+      ],
+      "seed": 1209002
+    },
+    {
+      "case_id": "v3-wprobe-h00-sx10m-s1",
+      "hole_uv_mm": [
+        -0.0,
+        0.0
+      ],
+      "hand_shift_mm": [
+        -1.0,
+        0.0
+      ],
+      "seed": 1209002
+    }
+  ]
+}
