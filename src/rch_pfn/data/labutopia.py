@@ -505,7 +505,7 @@ def labutopia_episode(
         available = visible if available is None else np.intersect1d(np.asarray(available, np.int64), visible)
         query_cutoff = {"phase": m.recorder_query_phase, "fraction": query_fraction,
                         "time_s": cutoff_time, "last_visible_frame": int(available[-1])}
-    indices = _select_frames(frames, m.max_frames, available)
+    indices = _select_frames(frames, m.max_frames, available, m.recorder_dwell_frames)
     rows = [frames[int(index)] for index in indices]
     count = len(rows)
     times = np.asarray([row["time"] for row in rows], dtype=np.float64)
@@ -782,7 +782,8 @@ def _is_numeric_tree(value: Any) -> bool:
 
 
 def _select_frames(
-    frames: list[dict[str, Any]], capacity: int, available_indices: np.ndarray | None = None
+    frames: list[dict[str, Any]], capacity: int, available_indices: np.ndarray | None = None,
+    dwell_frames: int = 0,
 ) -> np.ndarray:
     available = (
         np.arange(len(frames), dtype=np.int64)
@@ -807,7 +808,20 @@ def _select_frames(
         raise ValueError("RGB recorder did not capture every source phase boundary")
     if len(available) <= capacity:
         return available.copy()
-    mandatory = sorted({int(available[0]), int(available[-1])} | phase_boundaries)
+    keep = {int(available[0]), int(available[-1])} | phase_boundaries
+    if dwell_frames:
+        # every probe_dwell segment keeps dwell_frames evenly spaced frames (all of a shorter one)
+        dwell = [int(i) for i in available if phase_ids[int(i)] == "probe_dwell"]
+        segments: list[list[int]] = []
+        for index in dwell:
+            if segments and index == segments[-1][-1] + 1:
+                segments[-1].append(index)
+            else:
+                segments.append([index])
+        for segment in segments:
+            picks = np.linspace(0, len(segment) - 1, min(dwell_frames, len(segment)))
+            keep |= {segment[int(round(p))] for p in picks}
+    mandatory = sorted(keep)
     if len(mandatory) > capacity:
         raise ValueError("configured max_frames cannot retain every recorder phase boundary")
     # Greedy farthest-point fill: repeatedly add the available frame farthest from every

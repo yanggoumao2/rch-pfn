@@ -6,7 +6,9 @@
 
 1. label: the hole target (true mouth, base frame) equals the recorded rotor truth of hole C, as an offset
    in the station u/v axes (tolerance 1e-6 m);
-2. queries: no transfer frame is visible at the after-A query (-0.5), and one is at -0.375;
+2. queries: at the after-A query (-0.5) only the first transfer (rack to hole A) is visible, not the
+   A-to-B transfer; at -0.375 both are (counted as contiguous transfer segments; the first version
+   of this check counted any transfer frame and so rejected every record, 2026-12-11);
 3. frames: evidence frames kept in each touch's dwell at the 0 % query, against protocol v3 (the gate:
    the v4 median is at least half of v3's).
 Training and validation splits only (no test record is opened).
@@ -39,6 +41,13 @@ def dwell_counts(evidence) -> list[int]:
     return counts
 
 
+def transfer_segments(evidence) -> int:
+    """Contiguous transfer segments among the kept evidence frames."""
+    phases = evidence.recorder.phase_ids[0][evidence.frame_valid[0]].tolist()
+    t = _PHASE_IDS["transfer"]
+    return sum(1 for i, p in enumerate(phases) if p == t and (i == 0 or phases[i - 1] != t))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, required=True)
@@ -60,10 +69,9 @@ def main() -> None:
             label = target.poses[0, 1, :3].double().numpy() - np.asarray(reference["nominal_mouth_base_m"])
             label_uv = [float(label @ np.asarray(axes[a])) for a in ("u", "v")]
             label_errors.append(float(np.linalg.norm(np.subtract(label_uv, reference["rotor_hole_offsets_uv_m"]["C"]))))
-            phases = set(evidence.recorder.phase_ids[0][evidence.frame_valid[0]].tolist())
-            if fraction == -0.5 and _PHASE_IDS["transfer"] in phases:
+            if fraction == -0.5 and transfer_segments(evidence) != 1:
                 transfer_at_a += 1
-            if fraction == -0.375 and _PHASE_IDS["transfer"] not in phases:
+            if fraction == -0.375 and transfer_segments(evidence) != 2:
                 no_transfer_b1 += 1
             if fraction == 0.0:
                 dwell4 += dwell_counts(evidence)

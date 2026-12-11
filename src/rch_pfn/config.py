@@ -106,6 +106,10 @@ class ModelConfig:
     # state targets describe that moment and the success label the end of the episode.
     recorder_query_phase: str = ""
     recorder_query_fractions: list[float] = field(default_factory=lambda: [0.0])
+    # Evidence frames kept in every probe_dwell segment when max_frames forces subsampling
+    # (evenly spaced, kept like phase boundaries). 0 = plain farthest-point fill. C2 v4 amendment
+    # 2026-12-11: the 3x longer rotor episodes kept a median of 2 dwell frames per touch (v3: 5).
+    recorder_dwell_frames: int = 0
     # LabUtopia success label. "recorded" keeps the outcome file's flag, which also fails runs
     # whose tube slid > 3 mm in the hand; "task_outcome" counts only inserted, aligned, settled.
     recorder_success_label: str = "recorded"
@@ -117,6 +121,10 @@ class ModelConfig:
     def validate(self) -> None:
         for f in fields(self):
             v = getattr(self, f.name)
+            if f.name == "recorder_dwell_frames":
+                if not isinstance(v, int) or v < 0:
+                    raise ValueError("model.recorder_dwell_frames must be a non-negative integer")
+                continue
             if isinstance(v, int) and not isinstance(v, bool) and v < 1:
                 raise ValueError(f"model.{f.name} must be positive")
         if self.dim % self.heads or self.vision_dim % self.vision_heads:

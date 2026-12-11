@@ -22,7 +22,12 @@ cd $P
 mkdir -p $LOG
 say() { echo "$(date -Is) $*"; }
 
-# 1. import and checks
+# 1. import and checks (amendment 1: the import is started here when no import is running)
+if [[ ! -f $D/manifest.json ]] && ! pgrep -f "import-system-groups.*$D" > /dev/null; then
+  say "import start"
+  OMP_NUM_THREADS=2 .venv/bin/rch-pfn import-system-groups --groups $G --runs $L/runs \
+    --config $C/sim_force.yaml --output $D --workers 12 > $LOG/import.log 2>&1
+fi
 until [[ -f $D/manifest.json ]] || ! pgrep -f "import-system-groups.*$D" > /dev/null; do sleep 60; done
 [[ -f $D/manifest.json ]] || { say "import failed: $(tail -c 400 $LOG/import.log)"; exit 1; }
 say "import: $(tail -c 300 $LOG/import.log | tr '\n' ' ')"

@@ -46,6 +46,7 @@ DATA_DEFINING_FIELDS = (
     "recorder_query_phase",
     "recorder_query_fractions",
     "recorder_success_label",
+    "recorder_dwell_frames",
 )
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _ENTRY_KEYS = {"path", "split", "system_id", "episode_id", "sha256"}

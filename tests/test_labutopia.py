@@ -227,6 +227,29 @@ def test_frame_selection_matches_the_reference_greedy_fill():
         assert _select_frames(frames, capacity, available).tolist() == expected
 
 
+def test_dwell_quota_keeps_frames_in_every_touch_dwell():
+    """A long episode squeezed into few frames still shows each touch dwell (C2 v4 amendment)."""
+    pattern = ["transfer"] * 300 + (["probe_descend"] * 70 + ["probe_dwell"] * 30 + ["probe_retreat"] * 70) * 8
+    frames = [{"phase": phase} for phase in pattern + ["insert"] * 400]
+
+    def dwell_runs(indices):
+        runs, previous = [], None
+        for index in indices.tolist():
+            if frames[index]["phase"] == "probe_dwell":
+                if previous is not None and frames[previous]["phase"] == "probe_dwell":
+                    runs[-1] += 1
+                else:
+                    runs.append(1)
+            previous = index
+        return runs
+
+    plain = _select_frames(frames, 64, None)
+    quota = _select_frames(frames, 64, None, dwell_frames=5)
+    assert min(dwell_runs(plain)) < 5
+    assert len(dwell_runs(quota)) == 8 and min(dwell_runs(quota)) >= 5 and len(quota) == 64
+    assert _select_frames(frames, 64, None, dwell_frames=0).tolist() == plain.tolist()
+
+
 def test_diagnosis_targets_hole_relations_and_response(tmp_path):
     """Hidden hole pose, wall contact and in-hand slip become query-time targets, never inputs."""
     motion_path, _, _ = write_episode_files(tmp_path)
