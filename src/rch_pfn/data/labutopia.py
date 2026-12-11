@@ -66,9 +66,11 @@ PHASES = (
     "probe_descend",
     "probe_dwell",
     "probe_retreat",
+    # C2 v4 rotor multi-hole runner (scripts/p_layer_v3/make_rotor_runner.py): moves between holes.
+    "transfer",
 )
 HELD_PHASES = ("descend_from_above", "approach", "probe_realign", "probe_descend", "probe_dwell",
-               "probe_retreat", "insert", "seat")
+               "probe_retreat", "insert", "seat", "transfer")
 _PHASE_IDS = {name: index for index, name in enumerate(PHASES)}
 JOINTS = [f"panda_joint{i}" for i in range(1, 8)] + ["panda_finger_joint1", "panda_finger_joint2"]
 BODY_SUFFIXES = [f"/panda_link{index}" for index in range(9)] + [
@@ -334,6 +336,22 @@ def _hand_slip(samples: list[dict]) -> tuple[np.ndarray, np.ndarray]:
     return times[held], slip[held]
 
 
+def _phase_slip(samples: list[dict], phases: tuple[str, ...] = ("insert", "seat")) -> float | None:
+    """Largest tube displacement in the hand frame during ``phases``, from their first sample (480 Hz).
+
+    The insertion-phase slip separates slip during the insertion from the slow in-hand creep while the
+    tube is probed and carried between holes (C2 v4); the task check held_relative_slip counts both.
+    """
+    rows = [row for row in samples if row.get("phase") in phases]
+    if not rows:
+        return None
+    hand = np.asarray([row["hand_position_world_m"] for row in rows], dtype=np.float64)
+    tube = np.asarray([row["tube_position_world_m"] for row in rows], dtype=np.float64)
+    rotation = _rotation(np.asarray([row["hand_orientation_wxyz"] for row in rows]))
+    relative = np.einsum("tji,tj->ti", rotation, tube - hand)
+    return float(np.linalg.norm(relative - relative[0], axis=1).max())
+
+
 def _wall_contact(samples: list[dict], gap: float) -> tuple[np.ndarray, np.ndarray]:
     """Whether the entered tube presses the liner wall: side gap at or below the rest offset."""
     times, pressing = [], []
@@ -384,6 +402,12 @@ def _diagnosis(motion: dict, outcome: dict, frames: list[dict], rows: list[dict]
     case = motion.get("case") if isinstance(motion.get("case"), dict) else {}
     reference.update({key: case.get(key) for key in ("translation_uv_m", "rotation_uv_deg", "friction_static", "friction_dynamic", "initial_pose_seed",
                                                    "hand_tip_offset_uv_m")})
+    rotor = (motion.get("perturbation") or {}).get("rotor")
+    if isinstance(rotor, dict):
+        # C2 v4: the hidden rotor motion and every hole's true mouth offset (its own u/v), for analysis only
+        reference.update({"rotor_turn_deg": rotor.get("turn_deg"), "rotor_shift_xy_m": rotor.get("shift_xy_m"),
+                          "rotor_hole_offsets_uv_m": {name: hole.get("mouth_offset_uv_m")
+                                                      for name, hole in (rotor.get("holes") or {}).items()}})
 
     contact = np.zeros((n, n), np.int64)
     contact_valid = np.zeros((n, n), bool)
@@ -398,6 +422,7 @@ def _diagnosis(motion: dict, outcome: dict, frames: list[dict], rows: list[dict]
             change_valid[TUBE_HAND] = change_valid[TUBE_HAND[::-1]] = True
             reference.update({"slip_onset_s": onset, "slip_at_query_m": float(slip[times <= query][-1]),
                               "max_held_slip_m": float(slip.max())})
+        reference["insert_phase_slip_m"] = _phase_slip(samples)
         gap = float(outcome.get("liner_rest_offset_m", motion.get("liner_rest_offset_m", 0.00015)))
         wall_times, pressing = _wall_contact(samples, gap)
         causal = np.flatnonzero(wall_times <= query + 1e-9)
@@ -629,9 +654,11 @@ PROTOCOL_SPLITS = {"train": "train", "validation": "val", "test-system": "test_s
 
 
 def physics_sanity(outcome: dict) -> str | None:
-    """Protocol v2 section 9 gate: a run with slip > 100 mm or penetration > 1 mm is invalid."""
+    """Protocol v2 section 9 gate: a run with slip > 100 mm or penetration > 1 mm is invalid. Penetration
+    covers the insertion liner and, for the rotor runner (C2 v4), the liners of the other probed holes."""
     slip = outcome.get("held_relative_slip_m")
-    penetration = (outcome.get("strict_geometry") or {}).get("max_raw_excess_m") or 0.0
+    monitors = [outcome.get("strict_geometry") or {}, *(outcome.get("rotor_hole_strict_geometry") or {}).values()]
+    penetration = max((monitor or {}).get("max_raw_excess_m") or 0.0 for monitor in monitors)
     if slip is None:
         return "no held_relative_slip_m"
     if slip > 0.1 or penetration > 0.001:
@@ -812,7 +839,8 @@ def _query_cutoff_indices(frames: list[dict[str, Any]], phase: str, fraction: fl
     with K touches (K contiguous probe_retreat segments), -j/K is the end of the retreat of touch
     K - j, e.g. -0.5 after touch 2 of 4 and -0.25 after touch 3. The tube is then out of the bore,
     so as at 0 % the current frame carries no contact; prefix pairs, identical up to touch 2,
-    should not be told apart at -0.5 and should be at -0.25.
+    should not be told apart at -0.5 and should be at -0.25. With the rotor runner (C2 v4: four
+    touches at hole A, four at hole B, then the insertion at C) -0.5 is the end of hole A.
     """
     if phase not in _PHASE_IDS:
         raise ValueError(f"recorder_query_phase {phase!r} is not a registered LabUtopia phase")

@@ -10,7 +10,8 @@
 # A run lands in runs/<case>/{episode.log,episode/}. Each pass runs every listed case that
 # has no run directory, parallel.txt at a time (change a running pass with
 # kill -USR1/-USR2 <xargs pid> for one slot more/less). A run that ends without outcome.json
-# (crash or the 3600 s timeout) moves to failed/<case>-tryN and runs again, at most twice.
+# (crash, the 3600 s timeout, or a start stall with LAYER/startup_stall_s.txt) moves to
+# failed/<case>-tryN and runs again, at most twice.
 # With MANIFEST=<system-group manifest dir>, physics-sanity failures then get one resample
 # each (p_layer.py resample) and those run the same way. Kit startup is serialised across all
 # P/R jobs with a shared lock. Re-runnable: finished cases are skipped. To pause, touch
@@ -41,16 +42,39 @@ run_case() {  # run_case CASE PREPARED
     log "start $id"
     nice -n 10 timeout 3600 bash "$PROJECT/scripts/runtime_enter.sh" -c "$cmd" 9>&- > "$run/episode.log" 2>&1 &
     pid=$!
-    for _ in $(seq 1 180); do
+    # Release the startup lock once Kit is up: "app ready" in the log, or the runner has left its
+    # "starting" phase (the log line is occasionally lost, which held the lock for a whole run).
+    for _ in $(seq 1 60); do
         grep -q "app ready" "$run/episode.log" 2>/dev/null && break
+        past_starting "$run" && break
         kill -0 "$pid" 2>/dev/null || break
         sleep 5
     done
     # Hold the startup lock a while after "app ready" (stage setup is CPU heavy); a layer may
     # shorten it with LAYER/startup_hold_s.txt.
     sleep "$(cat "$LAYER/startup_hold_s.txt" 2>/dev/null || echo 90)"; flock -u 9; exec 9>&-
+    # Optional LAYER/startup_stall_s.txt: stop a run still in the runner's "starting" phase that
+    # long after its start (Kit sometimes hangs right after "app ready"; healthy v4 runs leave
+    # "starting" within 90 s). It then ends without outcome and is retried like a timeout.
+    local stall; stall=$(cat "$LAYER/startup_stall_s.txt" 2>/dev/null || true)
+    if [[ -n "$stall" ]]; then
+        while kill -0 "$pid" 2>/dev/null; do
+            if (( $(date +%s) - start > stall )) && grep -q '"phase": "starting"' "$run/episode/physics-status.json" 2>/dev/null; then
+                log "stall $id still starting after ${stall}s, stopping it"
+                kill -TERM "$pid" 2>/dev/null
+                break
+            fi
+            past_starting "$run" && break
+            sleep 10
+        done
+    fi
     wait "$pid"; code=$?
     log "end $id exit=$code elapsed=$(( $(date +%s) - start ))s outcome=$([[ -f $run/episode/outcome.json ]] && echo yes || echo no)"
+}
+
+past_starting() {  # past_starting RUN_DIR: the runner reported a phase other than "starting"
+    local st="$1/episode/physics-status.json"
+    grep -q '"phase": "' "$st" 2>/dev/null && ! grep -q '"phase": "starting"' "$st" 2>/dev/null
 }
 
 one_pass() {

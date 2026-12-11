@@ -1,0 +1,18 @@
+{
+  "protocol": "v4",
+  "seed": 20261210,
+  "blocks": 1,
+  "design": "reports/mainline/C2rotor/设计.md, pilot reports/mainline/C2rotor/小测结果.md (2026-12-10); Kunyu 12-10 approved generating the full set as recommended",
+  "runner": "insertion_probe_v4r.py from scripts/p_layer_v3/make_rotor_runner.py --touch-uv-mm 0.8,0 -0.8,0 0,0.8 0,-0.8 --touch-mm 11 --clear-mm 3 --holes A=-45 B=45 --nominal-grasp (v3h2 nominal grasp); the pilot build, sha256 cb590443",
+  "base_groups": "protocol-v3 system groups (same parameters, stages and splits)",
+  "shift_max_mm": 1.0,
+  "turn_max_deg": 1.0,
+  "hole_offset_max_mm": 1.5,
+  "friction_scale": [0.55, 1.0],
+  "prefix_pair": {"min_turn_difference_deg": 0.6},
+  "heldout_composition": {
+    "turn_deg": [0.6, 1.0],
+    "friction_scale": [0.55, 0.65],
+    "meaning": "a large positive rotor turn together with low friction; each factor appears in training, the combination never"
+  }
+}

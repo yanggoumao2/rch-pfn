@@ -263,6 +263,10 @@ def test_diagnosis_targets_hole_relations_and_response(tmp_path):
     np.testing.assert_allclose(targets["future_actions"], [0.15] * 9)
     reference = json.loads(str(episode.archives["diagnosis_reference_json"]))
     assert reference["entities"] == ["tube", "hole", "hand"] and reference["slip_onset_s"] == pytest.approx(0.018)
+    # insertion-phase slip: from the first insert sample on only (C2 v4 separates it from the probing creep)
+    rows = [sample for sample in motion["actual_pose_samples_480hz"] if sample["phase"] == "insert"]
+    relative = np.asarray([np.subtract(r["tube_position_world_m"], r["hand_position_world_m"]) for r in rows])
+    assert reference["insert_phase_slip_m"] == pytest.approx(float(np.linalg.norm(relative - relative[0], axis=1).max()))
     offset = np.asarray(reference["actual_mouth_base_m"]) - np.asarray(reference["nominal_mouth_base_m"])
     assert float(offset @ np.asarray(reference["station_axes_base"]["u"])) == pytest.approx(0.001)
     assert all(not name.startswith(("hole", "diagnosis")) for name in episode.sensor)
@@ -330,3 +334,38 @@ def test_negative_query_fractions_cut_between_touches():
     assert query_episode_id("e01", -0.25, config) == "e01-qm025"
     assert split_query_episode_id("e01-qm025") == ("e01", -0.25)
     assert split_query_episode_id("g01-pair-x") == ("g01-pair-x", None)
+
+
+def test_rotor_runner_phase_query_between_holes_and_sanity_gate():
+    from rch_pfn.data.labutopia import (
+        HELD_PHASES,
+        PHASES,
+        _phase_id,
+        _query_cutoff_indices,
+        physics_sanity,
+    )
+
+    # 'transfer' is appended: the ids of the earlier phases (and of datasets imported before) stay fixed
+    assert PHASES.index("probe_retreat") == 14 and _phase_id("transfer") == 15 and "transfer" in HELD_PHASES
+    # C2 v4: transfer to A, four touches, transfer to B, four touches, transfer back to C, insert
+    phases = []
+    for hole in range(2):
+        phases += ["transfer"] * 3 + ["approach"] * 2
+        for k in range(4):
+            if k:
+                phases += ["probe_realign"] * 2
+            phases += ["probe_descend"] * 2 + ["probe_dwell"] * 2 + ["probe_retreat"] * 2
+        phases += ["transfer"] * 2
+    phases += ["transfer"] * 3 + ["approach"] * 2 + ["insert"] * 4 + ["seat"] * 2
+    frames = [{"phase": name, "time": 0.1 * i} for i, name in enumerate(phases)]
+    retreat_ends = [i for i, name in enumerate(phases) if name == "probe_retreat" and phases[i + 1] != "probe_retreat"]
+    visible, _ = _query_cutoff_indices(frames, "insert", -0.5)
+    assert len(retreat_ends) == 8 and visible[-1] == retreat_ends[3]  # the end of hole A
+    visible, _ = _query_cutoff_indices(frames, "insert", -0.125)
+    assert visible[-1] == retreat_ends[6]
+    # the physics gate also covers the rotor holes' liners
+    outcome = {"held_relative_slip_m": 0.001, "strict_geometry": {"max_raw_excess_m": None},
+               "rotor_hole_strict_geometry": {"A": {"max_raw_excess_m": 0.0002}, "B": {"max_raw_excess_m": None}}}
+    assert physics_sanity(outcome) is None
+    outcome["rotor_hole_strict_geometry"]["B"]["max_raw_excess_m"] = 0.0015
+    assert physics_sanity(outcome) == "slip 1.0 mm, penetration 1.5 mm"
