@@ -31,6 +31,7 @@ fi
 until [[ -f $D/manifest.json ]] || ! pgrep -f "import-system-groups.*$D" > /dev/null; do sleep 60; done
 [[ -f $D/manifest.json ]] || { say "import failed: $(tail -c 400 $LOG/import.log)"; exit 1; }
 say "import: $(tail -c 300 $LOG/import.log | tr '\n' ' ')"
+if [[ -f $D/prereg.sha256 && -f $LOG/import-check.json ]]; then say "checks already passed, skipped"; else
 OMP_NUM_THREADS=4 .venv/bin/python scripts/p_layer_v3/v4_import_check.py --data $D --config $C/sim_force.yaml \
   --v3-data data/mainline-r4-v3-sim_force --v3-config configs/labutopia/r5/sim_force.yaml --output $LOG/import-check.json
 .venv/bin/python - $LOG/import-check.json <<'PY' || { say "post-import check failed, stop (see import-check.json)"; exit 1; }
@@ -40,6 +41,7 @@ sys.exit(0 if c["label_ok"] and c["query_ok"] and c["frames_ok"] else 1)
 PY
 cp -p $PRE $D/preregistration.md; (cd $D && sha256sum preregistration.md > prereg.sha256)
 say "checks passed; pre-registration $(cut -c1-16 $D/prereg.sha256)"
+fi
 
 # combined evaluation data (both layers; the extension is test-only). Training waits for the
 # extension layer: its Isaac runs take ~40 GB on cuda:0 and the runner timeouts must not see GPU contention.
@@ -53,11 +55,13 @@ fi
 # 2. training
 job() {  # config run device
   local cfg=$1 run=runs/mainline/$2 dev=$3 log=$LOG/$2.log
-  mkdir -p $run; cp -p $D/preregistration.md $D/prereg.sha256 $run/
+  # train refuses a nonempty run directory: the pre-registration (fixed before training, its sha
+  # in the log) is copied in after training (fix 2026-12-12: copying it first stopped all 13 runs)
   {
-    echo "train start $(date -Is)"
+    echo "train start $(date -Is) pre-registration $(cut -c1-16 $D/prereg.sha256)"
     .venv/bin/rch-pfn train --config $cfg --data $D --run $run --device $dev
     echo "train exit=$? $(date -Is)"
+    cp -p $D/preregistration.md $D/prereg.sha256 $run/
     echo "done $(date -Is)"
   } > $log 2>&1
 }
