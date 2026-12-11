@@ -1,0 +1,4 @@
+# Seed 1 (seed 0 = sim_force.yaml, 20261025).
+base: ../sim_force.yaml
+train:
+  seed: 20261026

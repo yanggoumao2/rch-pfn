@@ -1,0 +1,8 @@
+# C2 v4 pre-registration (reports/mainline/C2rotor/预注册.md, Kunyu 2026-12-11): rotor multi-hole data
+# (touches at holes A and B, insertion at C). Round-5 sim_force unchanged (tracking residual, hole
+# offset score, 15000 steps, batch 8, lr 3e-5) except the queries: after hole A (-0.5 = end of touch 4
+# of 8), after touches 1 and 2 at hole B (-0.375, -0.25), and 0-100 % of the insertion at C (0 % =
+# after hole B and the transfer to C). Two passes (the main model).
+base: ../r5/sim_force.yaml
+model:
+  recorder_query_fractions: [-0.5, -0.375, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]

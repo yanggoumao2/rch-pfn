@@ -1,0 +1,4 @@
+# Hole B only (H1): every evidence frame before the first transfer (hole A's touches) is dropped.
+base: sim_force.yaml
+train:
+  history_after_phase: transfer

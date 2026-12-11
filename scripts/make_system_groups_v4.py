@@ -32,7 +32,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-
 from make_system_groups_v2 import canonical_hash, name_hash
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "p_layer_v3"))
@@ -60,6 +59,27 @@ def in_heldout(turn_deg: float, f_scale: float, region: dict) -> bool:
 def disk(rng, radius: float) -> np.ndarray:
     r, phi = radius * math.sqrt(float(rng.random())), float(rng.uniform(0, 2 * math.pi))
     return np.array([r * math.cos(phi), r * math.sin(phi)])
+
+
+def draw_prefix_pair(rng, geo: dict, config: dict) -> tuple[np.ndarray, float, np.ndarray, float, float]:
+    """Two shift/turn splits with the same mouth offset at hole A (turns at least
+    min_turn_difference_deg apart), both valid and outside the held-out combination, one friction."""
+    region, (f_lo, f_hi) = config["heldout_composition"], config["friction_scale"]
+
+    def a_turn(turn: float) -> np.ndarray:  # hole A's mouth offset from a pure turn, mm
+        return mouth_offset(geo, "A", np.zeros(3), turn)[:2] * 1000
+
+    while True:
+        f_scale = float(rng.uniform(f_lo, f_hi))
+        turn1 = float(rng.uniform(-config["turn_max_deg"], config["turn_max_deg"]))
+        turn2 = float(rng.uniform(-config["turn_max_deg"], config["turn_max_deg"]))
+        if abs(turn1 - turn2) < config["prefix_pair"]["min_turn_difference_deg"]:
+            continue
+        shift1 = disk(rng, config["shift_max_mm"])
+        shift2 = shift1 + a_turn(turn1) - a_turn(turn2)
+        if (valid(geo, shift1, turn1, config) and valid(geo, shift2, turn2, config) and
+                not in_heldout(turn1, f_scale, region) and not in_heldout(turn2, f_scale, region)):
+            return shift1, turn1, shift2, turn2, f_scale
 
 
 def sample_block(rng, geo: dict, *, group_id: str, split: str, block: int, config: dict) -> list[dict]:
@@ -107,21 +127,8 @@ def sample_block(rng, geo: dict, *, group_id: str, split: str, block: int, confi
         episodes.append(ep)
     episodes[-1]["pair_divergence"] = "every touch; the rotor motion is mirrored"
 
-    def a_turn(turn: float) -> np.ndarray:  # hole A's mouth offset from a pure turn, mm
-        return mouth_offset(geo, "A", np.zeros(3), turn)[:2] * 1000
-
     for k in range(2):  # prefix pairs: the same mouth offset at A from two shift/turn splits
-        while True:
-            f_scale = float(rng.uniform(f_lo, f_hi))
-            turn1 = float(rng.uniform(-config["turn_max_deg"], config["turn_max_deg"]))
-            turn2 = float(rng.uniform(-config["turn_max_deg"], config["turn_max_deg"]))
-            if abs(turn1 - turn2) < config["prefix_pair"]["min_turn_difference_deg"]:
-                continue
-            shift1 = disk(rng, config["shift_max_mm"])
-            shift2 = shift1 + a_turn(turn1) - a_turn(turn2)
-            if (valid(geo, shift1, turn1, config) and valid(geo, shift2, turn2, config) and
-                    not in_heldout(turn1, f_scale, region) and not in_heldout(turn2, f_scale, region)):
-                break
+        shift1, turn1, shift2, turn2, f_scale = draw_prefix_pair(rng, geo, config)
         seed, pair_id = int(rng.integers(0, 2**31)), f"{group_id}-b{block}-p{k + 1}-pair-prefix"
         for index, (shift, turn) in ((11 + 2 * k, (shift1, turn1)), (12 + 2 * k, (shift2, turn2))):
             ep = episode(index, "prefix_pair", shift, turn, f_scale, seed)

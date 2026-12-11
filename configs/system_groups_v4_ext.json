@@ -1,0 +1,10 @@
+{
+  "protocol": "v4-ext",
+  "design": "reports/mainline/C2rotor/预注册.md section 5, option A (Kunyu 2026-12-11)",
+  "pairs": {
+    "splits": ["test-system"],
+    "stream_block": 101,
+    "prefix_pairs": 12,
+    "meaning": "test-only: 12 more prefix pairs in each of the 3 test-system groups (72 episodes); with the base 2 per group, 42 test prefix pairs"
+  }
+}

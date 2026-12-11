@@ -1,0 +1,4 @@
+# Last frame (descriptive only, one seed).
+base: sim_force.yaml
+train:
+  history_frames: 1

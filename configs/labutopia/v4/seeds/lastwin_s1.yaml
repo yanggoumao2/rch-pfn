@@ -1,0 +1,4 @@
+# Seed 1 (seed 0 = lastwin.yaml, 20261025).
+base: ../lastwin.yaml
+train:
+  seed: 20261026

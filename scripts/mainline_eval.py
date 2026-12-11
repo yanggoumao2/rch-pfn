@@ -46,8 +46,11 @@ def _read(belief, prediction, edges: dict[str, list[int]], cfg) -> dict:
     contact = (w[:, None, None] * belief.contact_logits[0].softmax(-1)).sum(0)
     change = (w[:, None, None] * belief.change_logits[0].softmax(-1)).sum(0)
     success = (prediction["mixture_logits"][0].softmax(-1) * prediction["success_logits"][0].sigmoid()).sum()
+    hypotheses = belief.mean[0][:, 1, :3] * scales(cfg, w.device)[1, :3]
     return {
         "hole_position_base_m": mean[1, :3].tolist(),
+        "hole_hypotheses_base_m": hypotheses.tolist(),
+        "hypothesis_weights": w.tolist(),
         "tube_position_base_m": mean[0, :3].tolist(),
         "p_wall_contact": float(contact[edges["tube_hole"], CONTACT_YES].mean()),
         "p_wall_began": float(1 - change[edges["tube_hole"], 0].mean()),
@@ -60,6 +63,20 @@ def _offset_mm(position, reference) -> list[float]:
     delta = np.asarray(position) - np.asarray(reference["nominal_mouth_base_m"])
     axes = reference["station_axes_base"]
     return [float(delta @ np.asarray(axes[name]) * 1000) for name in ("u", "v")]
+
+
+def _family(system_id: str) -> str | None:
+    """Hole-diameter family of a system group id such as v4-fam-A-g01 (None when absent)."""
+    parts = system_id.split("-")
+    return parts[parts.index("fam") + 1] if "fam" in parts[:-1] else None
+
+
+def _true_offset_mm(reference: dict) -> list[float]:
+    """True offset of the queried hole in its u/v axes (mm). Protocol v4 (C2 rotor) moves the whole rotor
+    and leaves translation_uv_m at zero; the inserted hole C's offset is in rotor_hole_offsets_uv_m."""
+    rotor = reference.get("rotor_hole_offsets_uv_m")
+    offset = rotor["C"] if isinstance(rotor, dict) and rotor.get("C") is not None else reference["translation_uv_m"]
+    return [x * 1000 for x in offset]
 
 
 def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, device: str) -> tuple[list[dict], dict]:
@@ -92,7 +109,8 @@ def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, devi
                 "query_time_s": reference["query_time_s"],
                 "layer": spec.get("layer"),
                 "pair_ids": spec.get("pair_ids", []),
-                "true_offset_uv_mm": [x * 1000 for x in reference["translation_uv_m"]],
+                "family": _family(record["system_id"]),
+                "true_offset_uv_mm": _true_offset_mm(reference),
                 "true_tilt_uv_deg": reference["rotation_uv_deg"],
                 "wall_contact": bool(target.contact_states[0, TUBE_HOLE[0], TUBE_HOLE[1]] == CONTACT_YES),
                 "slip_in_window": bool(target.change_times[0, TUBE_HAND[0], TUBE_HAND[1]] != 0),
@@ -103,6 +121,7 @@ def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, devi
             for name, (belief, prediction) in PASSES.items():
                 values = _read(getattr(output, belief), getattr(output, prediction), edges, cfg.model)
                 values["offset_uv_mm"] = _offset_mm(values.pop("hole_position_base_m"), reference)
+                values["hypothesis_offsets_uv_mm"] = [_offset_mm(h, reference) for h in values.pop("hole_hypotheses_base_m")]
                 tube = np.asarray(values.pop("tube_position_base_m")) - target.poses[0, 0, :3].cpu().numpy()
                 values["tube_position_error_mm"] = float(np.linalg.norm(tube) * 1000)
                 row[name] = values

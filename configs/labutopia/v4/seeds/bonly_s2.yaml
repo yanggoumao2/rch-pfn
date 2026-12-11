@@ -1,0 +1,4 @@
+# Seed 2 (seed 0 = bonly.yaml, 20261025).
+base: ../bonly.yaml
+train:
+  seed: 20261027

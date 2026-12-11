@@ -286,6 +286,54 @@ def test_history_ablation_keeps_last_frames_and_masks_older_trace(tmp_path):
     assert kept.sum() < evidence.recorder.trace_valid[0].sum()
 
 
+def test_hole_b_only_history_drops_frames_before_the_first_transfer(tmp_path):
+    from rch_pfn.config import config_from_dict
+    from rch_pfn.data.labutopia import _PHASE_IDS
+    from rch_pfn.runner import evidence_window, history_after_phase
+
+    config, dataset, _, _ = _import(tmp_path, "recorder_oracle")
+    evidence, target = dataset[0]
+    frames = evidence.frame_valid.shape[1]
+    assert evidence.frame_valid.all() and frames >= 4
+    # no transfer yet (the query after hole A): only the current frame is left
+    alone, same_target = history_after_phase((evidence, target), "transfer")
+    assert same_target is target and alone.frame_valid.shape == (1, 1)
+    assert alone.timestamps[0, 0] == evidence.timestamps[0, -1]
+    # frames from the first transfer frame on are kept, the trace before it is masked
+    first = frames // 2
+    phase_ids = evidence.recorder.phase_ids.clone()
+    phase_ids[0, first:] = _PHASE_IDS["transfer"]
+    phase_ids[0, first + 1] = _PHASE_IDS["probe_dwell"]  # later phases stay in
+    moved = replace(evidence, recorder=replace(evidence.recorder, phase_ids=phase_ids,
+                                               phase_valid=torch.ones_like(evidence.recorder.phase_valid)))
+    kept, _ = history_after_phase((moved, target), "transfer")
+    assert kept.frame_valid.shape == (1, frames - first)
+    assert torch.equal(kept.timestamps[0], evidence.timestamps[0, first:])
+    trace = kept.recorder.trace_valid[0]
+    assert (kept.recorder.trace_times[0][trace] >= kept.timestamps[0, 0]).all()
+    assert history_after_phase((moved, target), "")[0] is moved
+    # the configured window applies the phase cut, then history_frames
+    cfg = config_from_dict({**config.to_dict(), "train": {**config.to_dict()["train"], "history_after_phase": "transfer",
+                                                         "history_frames": 2}})
+    assert evidence_window((moved, target), cfg)[0].frame_valid.shape == (1, 2)
+    with pytest.raises(ValueError, match="not a LabUtopia phase"):
+        config_from_dict({**config.to_dict(), "train": {**config.to_dict()["train"], "history_after_phase": "nope"}})
+
+
+def test_eval_reads_the_rotor_hole_c_offset_as_truth():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "mainline_eval.py"
+    spec = importlib.util.spec_from_file_location("mainline_eval", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    v4 = {"translation_uv_m": [0.0, 0.0], "rotor_hole_offsets_uv_m": {"A": [1e-3, 0], "B": [0, 1e-3], "C": [4e-4, -2e-4]}}
+    assert module._true_offset_mm(v4) == pytest.approx([0.4, -0.2])
+    assert module._true_offset_mm({"translation_uv_m": [1e-3, 0.0]}) == pytest.approx([1.0, 0.0])
+    assert module._family("v4-fam-A-g01") == "A" and module._family("system-001") is None
+
+
 def test_several_query_fractions_give_one_record_each(tmp_path):
     from rch_pfn.config import config_from_dict
     from rch_pfn.data.labutopia import split_query_episode_id

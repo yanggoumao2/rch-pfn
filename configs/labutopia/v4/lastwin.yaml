@@ -1,0 +1,4 @@
+# Last window (H1): the last 48 of 256 evidence frames.
+base: sim_force.yaml
+train:
+  history_frames: 48

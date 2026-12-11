@@ -179,6 +179,9 @@ class TrainConfig:
     # Evidence ablation: keep only the last N frames of every sample in training and
     # evaluation (0 keeps the whole history). Recorder trace samples before them are masked.
     history_frames: int = 0
+    # Evidence ablation (C2 v4 "hole B only"): keep only frames from the first one in this recorder
+    # phase on, in training and evaluation ("" keeps all; applied before history_frames).
+    history_after_phase: str = ""
     # Data scaling (claim C4): train on a seeded subset of the training split, this many systems
     # and this many runs per system (0 keeps all; the query records of a run stay together).
     # Validation and test splits are never subsampled.
@@ -240,6 +243,11 @@ class Config:
             raise ValueError("invalid optimizer configuration")
         if t.history_frames < 0:
             raise ValueError("train.history_frames must be >= 0 (0 keeps the whole history)")
+        if t.history_after_phase:
+            from .data.labutopia import PHASES  # deferred: the importer imports this module
+
+            if t.history_after_phase not in PHASES:
+                raise ValueError(f"train.history_after_phase {t.history_after_phase!r} is not a LabUtopia phase")
         if t.train_systems < 0 or t.train_runs_per_system < 0:
             raise ValueError("train.train_systems and train.train_runs_per_system must be >= 0")
         if not 0 <= t.camera_dropout < 1:

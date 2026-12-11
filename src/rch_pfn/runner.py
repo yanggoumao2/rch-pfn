@@ -208,10 +208,41 @@ def recent_history(sample, frames: int):
     return evidence, target
 
 
+def history_after_phase(sample, phase: str):
+    """Keep the valid evidence frames from the first one in recorder phase ``phase`` on ("" keeps all).
+
+    C2 v4 "hole B only" baseline (reports/mainline/C2rotor/预注册.md): with ``transfer`` every frame of
+    hole A's touches is dropped, as are recorder trace samples before the first kept frame. A query
+    before that phase keeps only its last frame (the current state, no history).
+    """
+    if not phase:
+        return sample
+    from .data.labutopia import _PHASE_IDS
+
+    evidence, target = sample
+    recorder = evidence.recorder
+    if recorder is None or recorder.phase_ids is None:
+        raise ValueError("train.history_after_phase needs recorder phase ids")
+    valid = evidence.frame_valid[0].nonzero().flatten()
+    hits = valid[(recorder.phase_ids[0, valid] == _PHASE_IDS[phase]) & recorder.phase_valid[0, valid]]
+    keep = valid[valid >= hits[0]] if len(hits) else valid[-1:]
+    evidence = evidence.select_time(keep)
+    recorder = evidence.recorder
+    if recorder.trace_valid is not None:
+        kept = recorder.trace_valid & (recorder.trace_times >= evidence.timestamps[:, :1])
+        evidence = replace(evidence, recorder=replace(recorder, trace_valid=kept))
+    return evidence, target
+
+
+def evidence_window(sample, cfg):
+    """The evidence a model trained with ``cfg`` sees: train.history_after_phase, then train.history_frames."""
+    return recent_history(history_after_phase(sample, cfg.train.history_after_phase), cfg.train.history_frames)
+
+
 def evaluation_sample(dataset, index: int, cfg, cameras: bool = True):
     """The sample a model trained with ``cfg`` is scored on."""
     sample = dataset[index] if cameras else without_cameras(dataset[index])
-    return recent_history(sample, cfg.train.history_frames)
+    return evidence_window(sample, cfg)
 
 
 def binary_auroc(scores: list[float], labels: list[bool]) -> float | None:
@@ -410,7 +441,7 @@ def _train_locked(cfg, data_root, run_dir, device, resume, init_from):
         indices = torch.randint(len(training), (cfg.train.batch_size,), generator=generator).tolist()
         drop = (torch.rand(cfg.train.batch_size, generator=generator) < cfg.train.camera_dropout).tolist()
         samples = [
-            recent_history(without_cameras(training[i]) if dropped else training[i], cfg.train.history_frames)
+            evidence_window(without_cameras(training[i]) if dropped else training[i], cfg)
             for i, dropped in zip(indices, drop)
         ]
         evidence, target = collate_episodes(samples)
