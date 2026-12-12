@@ -722,3 +722,88 @@ def test_o5_dropout_forwards_are_seeded_by_the_candidate_seed() -> None:
     assert runs[0][1].shape[0] == 3 * cfg.model.modes and not torch.allclose(runs[0][1], runs[2][1])
     with pytest.raises(ValueError, match="dropout"):
         evaluator.k_settings(_config(rounds=1), [3], [0], "forwards")
+
+
+def _draws_ab(**model):
+    return _config(hypothesis_source="draws", reread_forward_model=True, reread_values=True, hypothesis_candidates=5, **model)
+
+
+def test_per_candidate_supervision_is_off_by_default_and_adds_one_term() -> None:
+    """method 2026-12-12 (方案-第二遍不跟随候选.md change 2): off by default (no new term, the same total);
+    on, the total grows by exactly weight * per_candidate_nll and the model still trains."""
+    cfg = _draws_ab()
+    assert cfg.train.per_candidate_weight == 0.0
+    model = RCHPFN(cfg.model).train()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    out = model(evidence, targets.future_actions)
+    base, metrics = ResearchLoss(cfg)(out, evidence, targets)
+    assert "per_candidate_nll" not in metrics
+    on = replace(cfg, train=replace(cfg.train, per_candidate_weight=0.7))
+    on.validate()
+    loss, metrics_on = ResearchLoss(on)(out, evidence, targets)
+    assert float(loss.detach()) == pytest.approx(float(base.detach()) + 0.7 * metrics_on["per_candidate_nll"], rel=1e-6)
+    loss.backward()
+    assert all(torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None)
+    for module in (model.hypothesis_state, model.conditioner):
+        assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in module.parameters())
+
+
+def test_per_candidate_supervision_sends_component_k_the_gradient_weighted_by_candidate_k() -> None:
+    """The gradient on final component k is exactly a_k times the gradient of component k's own
+    target score, a_k set by candidate k's distance to the truth; moving the near-truth candidate
+    from slot j to slot j' moves the gradient from component j to j'. The mixture score's gradient
+    does not depend on the candidates at all (the cause of the collapse)."""
+    from rch_pfn.losses import (
+        _component_log_prob,
+        _target_alternatives,
+        aligned_pose_targets,
+        candidate_assignment,
+        match_entities,
+        per_candidate_nll,
+        state_nll,
+    )
+
+    cfg = _draws_ab()
+    model = RCHPFN(cfg.model).eval()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    out = model(evidence, targets.future_actions)
+    final, k = out.final, out.hypotheses.shape[1]
+    matches = match_entities(out, evidence, targets, cfg.model)
+    values, valid = aligned_pose_targets(targets, matches, cfg.model)
+    count = valid[0].sum()
+    alternatives = _target_alternatives(values, valid, 0, *matches[0], targets, cfg.model)
+    component = _component_log_prob(final, 0, alternatives, valid[0])
+    own = [torch.autograd.grad(-component[c] / count, final.mean, retain_graph=True)[0][0, c] for c in range(k)]
+    mixture_grad = torch.autograd.grad(state_nll(final, targets, matches, cfg.model)[0], final.mean, retain_graph=True)[0]
+    for j in (1, k - 1):
+        hyp = out.hypotheses.clone()
+        hyp[0, j] = torch.where(valid[0], values[0], hyp[0, j])  # candidate j sits on the truth
+        for temperature in (0.5, 0.1):
+            weight = candidate_assignment(hyp[0], alternatives, valid[0], temperature)
+            assert int(weight.argmax()) == j
+            grad = torch.autograd.grad(per_candidate_nll(final, hyp, targets, matches, cfg.model, temperature), final.mean,
+                                       retain_graph=True)[0]
+            for c in range(k):  # exact attribution: component c only hears candidate c's weight
+                torch.testing.assert_close(grad[0, c], weight[c] * own[c], rtol=1e-5, atol=1e-7)
+        # sharp assignment: the near-truth candidate's component gets the gradient
+        norms = grad[0].flatten(1).norm(dim=1)
+        assert int(norms.argmax()) == j
+        assert norms[j] > 5 * torch.cat([norms[:j], norms[j + 1:]]).max()
+        torch.testing.assert_close(
+            torch.autograd.grad(state_nll(final, targets, matches, cfg.model)[0], final.mean, retain_graph=True)[0], mixture_grad,
+            rtol=0, atol=0,
+        )
+
+
+def test_per_candidate_supervision_needs_one_decoded_candidate_per_component() -> None:
+    def on(cfg, **train):
+        return replace(cfg, train=replace(cfg.train, per_candidate_weight=1.0, **train))
+
+    on(_draws_ab()).validate()
+    on(_config(hypothesis_source="draws", reread_forward_model=True, second_pass="late_fusion")).validate()
+    for bad in (_config(), _config(hypothesis_source="draws", reread_forward_model=True, second_pass="score"),
+                _config(second_pass="recurrent")):
+        with pytest.raises(ValueError, match="per_candidate_weight needs"):
+            on(bad).validate()
+    with pytest.raises(ValueError, match="per_candidate_temperature"):
+        on(_draws_ab(), per_candidate_temperature=0.0).validate()

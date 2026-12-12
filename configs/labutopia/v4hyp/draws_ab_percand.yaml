@@ -1,0 +1,8 @@
+# draws_ab + per-candidate supervision (method 2026-12-12, 方案-第二遍不跟随候选.md change 2): each
+# final component is also scored on its own, weighted by how close its drawn candidate is to the
+# truth, so component k has to read candidate k. Temperature 0.5 (dimensionless), weight 1.0;
+# not tuned (smoke values, to be fixed in the pre-registration before any comparison).
+base: draws_ab.yaml
+train:
+  per_candidate_weight: 1.0
+  per_candidate_temperature: 0.5

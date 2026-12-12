@@ -306,6 +306,11 @@ class TrainConfig:
     # Log score of the radial clearance (model.clearance_state), mode mixture kept; the first pass
     # gets it scaled by round1_weight.
     clearance_weight: float = 1.0
+    # Per-candidate supervision (method 2026-12-12, 方案-第二遍不跟随候选.md change 2): each final
+    # component also scored on its own, weighted by how close its drawn candidate is to the truth
+    # (softmax of -d^2 / (temperature * mean d^2), dimensionless). 0 = off, the mixture score only.
+    per_candidate_weight: float = 0.0
+    per_candidate_temperature: float = 0.5
 
 
 @dataclass
@@ -367,6 +372,14 @@ class Config:
         )
         if min(weights) < 0:
             raise ValueError("loss weights and weight decay must be nonnegative")
+        if t.per_candidate_weight < 0 or not t.per_candidate_temperature > 0:
+            raise ValueError("train.per_candidate_weight must be >= 0 and per_candidate_temperature > 0")
+        if t.per_candidate_weight and not (
+            self.model.rounds == 2 and self.model.hypothesis_source == "draws"
+            and self.model.second_pass in ("hypothesis", "late_fusion")
+        ):
+            raise ValueError("train.per_candidate_weight needs drawn candidates decoded one per final component "
+                             "(rounds=2, hypothesis_source=draws, second_pass hypothesis or late_fusion)")
         if not 1 <= p.min_objects <= p.max_objects <= self.model.slots:
             raise ValueError("prior object count must fit the slot budget")
         if not 2 <= p.frames <= self.model.max_frames or p.systems < 3:

@@ -130,42 +130,94 @@ def state_nll(
             scene_losses.append(belief.mean[i].sum() * 0)
             counts.append(count)
             continue
-        alternatives = [values[i]]
-        if targets.equivalent_poses is not None:
-            if targets.equivalent_valid is None:
-                raise ValueError("equivalent poses require an explicit validity mask")
-            alternatives = []
-            complete_representatives = []
-            for j in targets.equivalent_valid[i].nonzero().flatten():
-                alt = values[i].clone()
-                alt[slots] = targets.equivalent_poses[i, j, objects] / scales(cfg, values.device)[slots]
-                if any(torch.allclose(alt, prior) for prior in complete_representatives):
-                    raise ValueError("duplicate symmetry alternative would inflate probability")
-                complete_representatives.append(alt)
-                # Distinct full states can have the same marginal on observed coordinates.
-                if not any(
-                    torch.allclose(alt[valid[i]], prior[valid[i]]) for prior in alternatives
-                ):
-                    alternatives.append(alt)
-            if not alternatives:
-                raise ValueError("empty equivalence class")
-        log_prob = torch.stack(
-            [
-                lowrank_marginal_log_prob(
-                    belief.mean[i].flatten(-2),
-                    belief.diagonal[i],
-                    belief.factor[i],
-                    alt.flatten(),
-                    valid[i].flatten(),
-                )
-                for alt in alternatives
-            ]
-        )
-        # Sum over explicitly disjoint symmetry representatives in this local chart.
-        component = torch.logsumexp(log_prob, 0)
+        alternatives = _target_alternatives(values, valid, i, slots, objects, targets, cfg)
+        component = _component_log_prob(belief, i, alternatives, valid[i])
         scene_losses.append(-mixture_log_prob(belief.logits[i], component) / count.clamp_min(1))
         counts.append(count)
     return torch.stack(scene_losses).mean(), torch.stack(counts).sum()
+
+
+def _target_alternatives(values: Tensor, valid: Tensor, i: int, slots, objects, targets: TrainingTargets,
+                         cfg: ModelConfig) -> list[Tensor]:
+    """Scene i's target in the chart, one entry per distinct symmetry representative."""
+    alternatives = [values[i]]
+    if targets.equivalent_poses is not None:
+        if targets.equivalent_valid is None:
+            raise ValueError("equivalent poses require an explicit validity mask")
+        alternatives = []
+        complete_representatives = []
+        for j in targets.equivalent_valid[i].nonzero().flatten():
+            alt = values[i].clone()
+            alt[slots] = targets.equivalent_poses[i, j, objects] / scales(cfg, values.device)[slots]
+            if any(torch.allclose(alt, prior) for prior in complete_representatives):
+                raise ValueError("duplicate symmetry alternative would inflate probability")
+            complete_representatives.append(alt)
+            # Distinct full states can have the same marginal on observed coordinates.
+            if not any(
+                torch.allclose(alt[valid[i]], prior[valid[i]]) for prior in alternatives
+            ):
+                alternatives.append(alt)
+        if not alternatives:
+            raise ValueError("empty equivalence class")
+    return alternatives
+
+
+def _component_log_prob(belief: JointBelief, i: int, alternatives: list[Tensor], valid: Tensor) -> Tensor:
+    """[K] log density of scene i's target under each component (symmetry representatives summed)."""
+    log_prob = torch.stack(
+        [
+            lowrank_marginal_log_prob(
+                belief.mean[i].flatten(-2),
+                belief.diagonal[i],
+                belief.factor[i],
+                alt.flatten(),
+                valid.flatten(),
+            )
+            for alt in alternatives
+        ]
+    )
+    # Sum over explicitly disjoint symmetry representatives in this local chart.
+    return torch.logsumexp(log_prob, 0)
+
+
+def candidate_assignment(hypotheses: Tensor, alternatives: list[Tensor], valid: Tensor, temperature: float) -> Tensor:
+    """[K] soft assignment of the target to scene's drawn candidates [K,S,6] (chart units).
+
+    d_k^2 = mean squared chart distance over the labeled dimensions to the nearest symmetry
+    representative; a = softmax(-d^2 / (temperature * mean_k d^2)), so the temperature is
+    dimensionless (scale-free across scenes and query times). Detached: it only says which
+    component should answer for the truth, it is not itself trained.
+    """
+    hyp = hypotheses.detach().flatten(-2)[:, valid.flatten()]  # [K, labeled]
+    d2 = torch.stack([(hyp - alt.flatten()[valid.flatten()]).square().mean(-1) for alt in alternatives]).min(0).values
+    return torch.softmax(-d2 / (temperature * d2.mean().clamp_min(1e-12)), -1)
+
+
+def per_candidate_nll(
+    belief: JointBelief, hypotheses: Tensor, targets: TrainingTargets, matches, cfg: ModelConfig, temperature: float
+) -> Tensor:
+    """Per-candidate supervision (method, 2026-12-12, train.per_candidate_weight; 方案-第二遍不跟随候选.md
+    change 2). The mixture score never ties final component k to drawn candidate k: nine copies of
+    one answer score as well. Here each final component is scored on its own (its log density of
+    the target, per labeled dimension), weighted by how close ITS candidate is to the truth
+    (``candidate_assignment``): the component whose candidate is near the truth must be sharp
+    there, a component whose candidate is far is barely constrained. So what component k should
+    output depends on candidate k, and the second pass has to read it. Requires final component k
+    to be decoded from candidate k (hypothesis_source=draws; second_pass hypothesis/late_fusion)."""
+    if hypotheses is None or hypotheses.shape[:2] != belief.mean.shape[:2]:
+        raise ValueError("per-candidate supervision needs one drawn candidate per final component")
+    values, valid = aligned_pose_targets(targets, matches, cfg)
+    scene_losses = []
+    for i, (slots, objects) in enumerate(matches):
+        count = valid[i].sum()
+        if not count:
+            scene_losses.append(belief.mean[i].sum() * 0)
+            continue
+        alternatives = _target_alternatives(values, valid, i, slots, objects, targets, cfg)
+        component = _component_log_prob(belief, i, alternatives, valid[i])
+        weight = candidate_assignment(hypotheses[i], alternatives, valid[i], temperature)
+        scene_losses.append(-(weight * component).sum() / count.clamp_min(1))
+    return torch.stack(scene_losses).mean()
 
 
 def change_loss(
@@ -471,6 +523,12 @@ class ResearchLoss(nn.Module):
             total = total + weights.round1_weight * weights.hole_offset_first_weight * hole_offset_first
         if cfg.clearance_state or cfg.clearance_readout_mm:
             total = total + weights.clearance_weight * (clearance + weights.round1_weight * first_clearance)
+        per_candidate = None
+        if weights.per_candidate_weight:
+            per_candidate = per_candidate_nll(
+                output.final, output.hypotheses, targets, matches, cfg, weights.per_candidate_temperature
+            )
+            total = total + weights.per_candidate_weight * per_candidate
         terms = {
             "loss": total,
             "state_nll": final_state,
@@ -493,6 +551,8 @@ class ResearchLoss(nn.Module):
         )
         if weights.hole_offset_first_weight:
             terms["hole_offset_first_nll"] = hole_offset_first
+        if per_candidate is not None:
+            terms["per_candidate_nll"] = per_candidate
         if cfg.clearance_state or cfg.clearance_readout_mm:
             terms.update({"clearance_nll": clearance, "round1_clearance_nll": first_clearance, "clearance_labels": clearance_count})
         return total, {
