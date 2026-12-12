@@ -1,0 +1,49 @@
+{
+  "protocol": "v5",
+  "seed": 20261214,
+  "blocks": 1,
+  "design": "V5-N1 (组会纪要 section 4 item 1; r2-design.md section 6; diagnose r3-diagnose-gap.md; reviewer 审-design-C.md C-1..C-8): unknown, widened liner clearance; train on small clearances, test on larger ones (out of range). Rotor multi-hole episodes as v4; the families, the liner wall and the touch offset change.",
+  "runner": "insertion_probe_v5.py = scripts/p_layer_v3/make_rotor_runner.py <v4 source>/insertion_perturbation_pilot.py --touch-uv-mm 1.2,0 ' -1.2,0' 0,1.2 0,-1.2 --touch-mm 11 --clear-mm 3 --holes A=-45 B=45 --nominal-grasp nominal_grasp.json (sha256 5bbcc17b; the v4 build with 0.8 reproduces insertion_probe_v4r.py sha256 cb590443)",
+  "touch_uv_mm": [[1.2, 0.0], [-1.2, 0.0], [0.0, 1.2], [0.0, -1.2]],
+  "tube_effective_od_mm": 21.91,
+  "knee_offset_mm": 0.73,
+  "asset_root": "/work/artifacts/geometry-families-v5-20261213",
+  "liner_outer_diameter_m": 0.026,
+  "families": {
+    "fam-A": {"liner_inner_diameter_m": 0.02240, "asset": "v5-A"},
+    "fam-B": {"liner_inner_diameter_m": 0.02255, "asset": "v5-B"},
+    "fam-C": {"liner_inner_diameter_m": 0.02270, "asset": "v5-C"},
+    "fam-D": {"liner_inner_diameter_m": 0.02280, "asset": "v5-D"},
+    "fam-E": {"liner_inner_diameter_m": 0.02305, "asset": "v5-E"},
+    "fam-F": {"liner_inner_diameter_m": 0.02330, "asset": "v5-F"},
+    "fam-G": {"liner_inner_diameter_m": 0.02355, "asset": "v5-G"}
+  },
+  "layout": "train-A-D",
+  "layouts": {
+    "train-A-D": {"train_families": ["fam-A", "fam-B", "fam-C", "fam-D"], "ood_families": ["fam-E", "fam-F", "fam-G"],
+                  "per_train_family": {"train": 6, "validation": 1, "test-system": 1},
+                  "ood_test_groups_per_family": 4, "ood_dev_groups_per_family": 1},
+    "train-A-E": {"train_families": ["fam-A", "fam-B", "fam-C", "fam-D", "fam-E"], "ood_families": ["fam-F", "fam-G"],
+                  "per_train_family": {"train": 5, "validation": 1, "test-system": 1},
+                  "ood_test_groups_per_family": 6, "ood_dev_groups_per_family": 1}
+  },
+  "layout_meaning": "decided after the pilot (lead, 2026-12-12): train-A-D keeps 24 training systems and tests 3 out-of-range families; train-A-E widens the training clearance span (0.245-0.57 mm) and tests F, G. Out-of-range test groups per family are set so the test has 180 episodes (reviewer, pending Kunyu); change only these numbers.",
+  "split_meaning": {"test-composition": "out_of_range_clearance"},
+  "split_note": "v5 has no turn x friction held-out test; the importer's test-composition split carries the out-of-range clearance test. The out-of-range development set (gates and debugging only, never scored, never used for checkpoints) is a separate manifest (--dev) with its own data directory.",
+  "group_mu_static": [0.75, 0.95],
+  "episodes": {
+    "note": "the v4 episode distribution (configs/system_groups_v4.json) unchanged; every group draws like a v4 test-system group, so the v4 turn x friction region stays out of all v5 episodes",
+    "shift_max_mm": 1.0,
+    "turn_max_deg": 1.0,
+    "hole_offset_max_mm": 1.5,
+    "friction_scale": [0.55, 1.0],
+    "prefix_pair": {"min_turn_difference_deg": 0.6},
+    "heldout_composition": {"turn_deg": [0.6, 1.0], "friction_scale": [0.55, 0.65]}
+  },
+  "pilot": {
+    "stream_block": 901,
+    "roles": ["small", "large", "large"],
+    "per_role": {"small": {"max_offset_mm": 0.4}, "large": {"min_offset_mm": 1.0}},
+    "meaning": "21 probe episodes, per family one small and two large hole offsets (holes A and B), all seven families on the final 26 mm geometry, so the 1.2 mm touches cover r on both sides of every knee and the large-offset region where the tube rim passes the liner top; contact rate, reading noise, in-hand slip and the physics gate are checked before the full set (thresholds fixed in scripts/p_layer_v3/v5_pilot_check.py CRITERIA before the pilot runs)"
+  }
+}
