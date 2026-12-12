@@ -1,0 +1,6 @@
+# Test 1 / test A (method 2026-12-13; revision 8 mechanism test (a), Kunyu's go 2026-12-13). Not a V5 run:
+# runs go to runs/v5smoke/, data --data data/v5smoke-20261212-210143 (internal hold-out of v5 TRAIN episodes
+# only; no V5 val/dev/test). 3000 steps, constant learning rate, same as the S0/S1/S2 smoke.
+base: T1_O4b_L2.yaml
+train:
+  seed: 20261213
