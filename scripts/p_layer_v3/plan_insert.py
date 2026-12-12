@@ -31,6 +31,7 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fork_repair"))
 from plan import Model, _pose, _task_frame  # noqa: E402
+from v5_unblind_gate import require_unblinded  # noqa: E402
 
 from rch_pfn.data.labutopia import _resolve_run, query_episode_id  # noqa: E402
 
@@ -76,7 +77,9 @@ def main() -> None:
                         help="nominal: insert along the believed hole mouth with the hole tilt left at nominal "
                              "(zero), for model and _mean strategies; plan.json still records the full belief")
     args = parser.parse_args()
-    episodes = json.loads((args.groups / "episodes.json").read_text())["episodes"]
+    manifest = json.loads((args.groups / "episodes.json").read_text())
+    require_unblinded(manifest, args.splits)  # V5 test episodes: only after UNBLIND_TEST + registered sha
+    episodes = manifest["episodes"]
     prepared = {g["system_group_id"]: g["prepared_stage"]
                 for g in json.loads((args.groups / "system_groups.json").read_text())["groups"]}
     models = {}

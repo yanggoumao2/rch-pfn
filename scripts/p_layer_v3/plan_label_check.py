@@ -32,15 +32,18 @@ def _case_dir(layer: Path, case: str, strategy: str) -> Path:
 def plan(args) -> None:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from plan_insert import _planned_hole, hole_plan, write_cases  # the model-belief code path
+    from v5_unblind_gate import require_unblinded
 
     from rch_pfn.config import load_config
     from rch_pfn.data.dataset import read_record
     from rch_pfn.data.labutopia import _resolve_run, query_episode_id
 
+    groups_manifest = json.loads((args.groups / "episodes.json").read_text())
+    require_unblinded(groups_manifest, args.splits)  # before any record is read
+    episodes = groups_manifest["episodes"]
     cfg = load_config(args.config)
     manifest = json.loads((args.data / "manifest.json").read_text())
     entries = {(e["system_id"], e["episode_id"]): e for e in manifest["episodes"]}
-    episodes = json.loads((args.groups / "episodes.json").read_text())["episodes"]
     prepared = {g["system_group_id"]: g["prepared_stage"]
                 for g in json.loads((args.groups / "system_groups.json").read_text())["groups"]}
     lines, records = [], []
