@@ -1,0 +1,6 @@
+{
+  "seed": 20261215,
+  "stream_block": 1,
+  "new_groups": {"per_family": 2, "split": "test-system", "group_mu_static": [0.75, 0.95]},
+  "meaning": "6 new unseen test groups for the C4 scaling curve (lead S1, reviewer 审-design-A2 S1; first pre-registration): group parameters drawn from the v3/v4 group prior (stages of the three v4 families), 15 episodes each from the v4 test-system episode distribution; scored only by the scaling-curve runs, never used for training, selection or tuning"
+}

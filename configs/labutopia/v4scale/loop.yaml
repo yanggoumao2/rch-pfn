@@ -1,4 +1,8 @@
-# v4 scaling curve, arm "loop": same parameters and forward passes as two passes (../v4/sim_force.yaml),
-# the second pass re-applies the same weights without the hypotheses. PLACEHOLDER until the method
-# member delivers the model field; scripts/mainline_v4scale.sh skips this arm while LOOP_READY is absent.
+# v4 scaling curve, arm "loop" (method, reviewed in 审-method-阶段1): the two-pass model (../v4/sim_force.yaml,
+# rounds 2) whose second pass re-applies the same core weights, continuing from the first pass's read-out;
+# the conditioner gets only a learned constant, never a first-pass belief (no hypothesis path). Same
+# number of reads as two passes; parameters 10,975,355 vs 10,971,259 (+4096). Trains only once
+# logs/mainline/v4scale/LOOP_READY exists (schema patch merged, tests/test_hypothesis.py passing).
 base: ../v4/sim_force.yaml
+model:
+  second_pass: recurrent
