@@ -1,0 +1,5 @@
+# Control O4b (reviewer Q-4, team 2026-12-12): the same drawn candidates, ONE hypothesis-free reread
+# shared by all of them, and a learned scorer of [shared read, candidate]; candidates kept as drawn.
+base: draws.yaml
+model:
+  second_pass: shared_read

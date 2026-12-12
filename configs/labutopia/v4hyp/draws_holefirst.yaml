@@ -1,0 +1,5 @@
+# Draws with the hole-offset score also on the first pass (reviewer suggestion, team 2026-12-12): the
+# first-pass hole uncertainty sets the candidates' spread, so it should be calibrated as well.
+base: draws.yaml
+train:
+  hole_offset_first_weight: 1.0

@@ -1,0 +1,6 @@
+# Control for depth at equal reads (team 2026-12-12, method): the second pass sees no first-pass
+# hypothesis (learned constants in the conditioner) and its read continues from the first read's
+# output, a weight-shared second loop. Same reads as ../v4/sim_force.yaml, +modes*2*dim parameters.
+base: ../v4/sim_force.yaml
+model:
+  second_pass: recurrent

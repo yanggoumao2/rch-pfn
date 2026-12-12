@@ -82,6 +82,38 @@ class ModelConfig:
     # well its prediction fits. The forward model also learns from the true state (an auxiliary
     # score against the detached evidence tokens), so it is a predictor of evidence, not a copy.
     reread_forward_model: bool = False
+    # Where second-pass hypotheses come from (team 2026-12-12, hypothesis collapse: the 8 first-pass
+    # modes were copies, spread 0.01-0.02 mm against a ~0.25 mm posterior). "modes" (default) copies
+    # the first-pass modes. "draws" takes candidates along the first-pass covariance: candidate 0 a
+    # component mean, then antithetic pairs, all detached, one shared mode token, so their spread
+    # is the first pass's own uncertainty and their number can change at test time.
+    hypothesis_source: str = "modes"
+    # Candidates per scene with hypothesis_source=draws (0 = modes). RCHPFN.forward(candidates=K)
+    # overrides it at evaluation (candidate count vs error curve).
+    hypothesis_candidates: int = 0
+    # Second pass. "hypothesis" (default): conditioned on first-pass hypotheses. "recurrent" (control
+    # for depth at equal reads): the conditioner sees learned constants instead of any first-pass
+    # belief, and the second read continues from the first read's output (a weight-shared second
+    # loop through the core), so it uses no hypothesis while keeping the same reads and modules.
+    second_pass: str = "hypothesis"
+    # "score" (control O4, generate-and-select without rereading): the final belief is the drawn
+    # candidates themselves (each with its component's covariance), weighted only by how well the
+    # forward model's predicted evidence fits the history. Needs hypothesis_source=draws and
+    # reread_forward_model; no second read through the core.
+    # Change A (needs second_pass=hypothesis): the second pass reads, per hypothesis, the history
+    # tokens plus a learned map of [residual, expected] (expected = what that hypothesis predicts
+    # each segment should read; the forward model of reread_forward_model when that is on). Without
+    # it every hypothesis reads the same values and only the query and attention bias differ.
+    reread_values: bool = False
+    # Radial clearance of the hole (reviewer Q-1, 2026-12-12): a hidden scalar of the explicit state,
+    # supervised by targets.clearance (mm, never an input). Both passes predict it per mode; drawn
+    # candidates vary it with their pose; the forward model and hypothesis embedding read it. Every
+    # clearance_prior_every-th candidate (0 = none) instead takes a clearance from the written-down
+    # physical prior clearance_prior_mm (also the chart: centre and half width), so candidates reach
+    # clearances outside the training range (v5 E/F/G families).
+    clearance_state: bool = False
+    clearance_prior_mm: list[float] = field(default_factory=lambda: [0.2, 0.9])
+    clearance_prior_every: int = 0
     recorder_policy: str = "deployable"
     # Object bodies in the recorder (robot links are proprioception, not recorder bodies).
     recorder_body_count: int = 1
@@ -121,9 +153,9 @@ class ModelConfig:
     def validate(self) -> None:
         for f in fields(self):
             v = getattr(self, f.name)
-            if f.name == "recorder_dwell_frames":
-                if not isinstance(v, int) or v < 0:
-                    raise ValueError("model.recorder_dwell_frames must be a non-negative integer")
+            if f.name in ("recorder_dwell_frames", "hypothesis_candidates", "clearance_prior_every"):
+                if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+                    raise ValueError(f"model.{f.name} must be a non-negative integer")
                 continue
             if isinstance(v, int) and not isinstance(v, bool) and v < 1:
                 raise ValueError(f"model.{f.name} must be positive")
@@ -145,6 +177,26 @@ class ModelConfig:
             raise ValueError("rounds must be 1 or 2")
         if self.reread_forward_model and self.rounds != 2:
             raise ValueError("reread_forward_model needs rounds=2")
+        if self.hypothesis_source not in ("modes", "draws"):
+            raise ValueError("hypothesis_source must be 'modes' or 'draws'")
+        if self.second_pass not in ("hypothesis", "recurrent", "score", "shared_read"):
+            raise ValueError("second_pass must be 'hypothesis', 'recurrent', 'score' or 'shared_read'")
+        if self.second_pass == "shared_read" and self.hypothesis_source != "draws":
+            raise ValueError("second_pass=shared_read needs hypothesis_source=draws")
+        if len(self.clearance_prior_mm) != 2 or not 0 <= self.clearance_prior_mm[0] < self.clearance_prior_mm[1]:
+            raise ValueError("clearance_prior_mm must be [low, high] with 0 <= low < high")
+        if self.clearance_prior_every and not (self.clearance_state and self.hypothesis_source == "draws"):
+            raise ValueError("clearance_prior_every needs clearance_state and hypothesis_source=draws")
+        if self.second_pass == "score" and (self.hypothesis_source != "draws" or not self.reread_forward_model):
+            raise ValueError("second_pass=score needs hypothesis_source=draws and reread_forward_model")
+        if (self.hypothesis_source != "modes" or self.second_pass != "hypothesis") and self.rounds != 2:
+            raise ValueError("hypothesis_source/second_pass need rounds=2")
+        if self.second_pass == "recurrent" and (self.hypothesis_source != "modes" or self.reread_forward_model):
+            raise ValueError("second_pass=recurrent uses no hypotheses: keep hypothesis_source=modes, no reread_forward_model")
+        if self.reread_values and (self.rounds != 2 or self.second_pass != "hypothesis"):
+            raise ValueError("reread_values needs rounds=2 and second_pass=hypothesis")
+        if self.hypothesis_candidates and self.hypothesis_source != "draws":
+            raise ValueError("hypothesis_candidates needs hypothesis_source=draws")
         if self.tracking_residual and (not self.input_normalization or self.action_dim > self.robot_dim):
             raise ValueError("tracking_residual needs input_normalization and action_dim <= robot_dim")
         if self.recorder_policy not in RECORDER_POLICIES:
@@ -219,6 +271,12 @@ class TrainConfig:
     # tube, hole, hand), mode mixture kept, final pass only. In the joint pose score these are
     # 2 of 18 dimensions (R5, 2026-12-08). 0 keeps the joint objective only.
     hole_offset_weight: float = 0.0
+    # The same hole-offset score on the first pass (scaled by round1_weight like the rest of it), so
+    # the first-pass hole uncertainty that sets the drawn candidates' spread is calibrated too.
+    hole_offset_first_weight: float = 0.0
+    # Log score of the radial clearance (model.clearance_state), mode mixture kept; the first pass
+    # gets it scaled by round1_weight.
+    clearance_weight: float = 1.0
 
 
 @dataclass
@@ -276,6 +334,7 @@ class Config:
         weights = (
             t.vision_weight, t.state_weight, t.prediction_weight, t.geometry_weight,
             t.round1_weight, t.success_marginal_weight, t.weight_decay, t.forward_model_weight,
+            t.hole_offset_first_weight, t.clearance_weight,
         )
         if min(weights) < 0:
             raise ValueError("loss weights and weight decay must be nonnegative")

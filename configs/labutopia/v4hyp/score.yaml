@@ -1,0 +1,7 @@
+# Control O4 (reviewer, team 2026-12-12): one pass + the same 8 drawn candidates + a scorer that does
+# not reread: the candidates are kept as drawn and weighted only by the forward model's evidence fit.
+# Separates "reread under each hypothesis" from "generate, then select / ensemble".
+base: draws.yaml
+model:
+  reread_forward_model: true
+  second_pass: score

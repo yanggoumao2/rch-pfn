@@ -1,0 +1,5 @@
+# Change B on top of the draws (team 2026-12-12, method): candidate weights also move by how well each
+# candidate's predicted evidence (forward model from its explicit state) fits the history.
+base: draws.yaml
+model:
+  reread_forward_model: true

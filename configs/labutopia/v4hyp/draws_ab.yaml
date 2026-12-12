@@ -1,0 +1,5 @@
+# Full new structure (team 2026-12-12, method): draws + change B + change A (the reread reads, per
+# candidate, the history tokens plus a map of [residual, expected]).
+base: draws_b.yaml
+model:
+  reread_values: true

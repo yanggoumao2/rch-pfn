@@ -1,0 +1,9 @@
+# New structure, stage 1 (team 2026-12-12, method): v4 two passes (../v4/sim_force.yaml) with the
+# second-pass hypotheses drawn along the first-pass covariance instead of copying the 8 collapsed
+# first-pass modes (spread 0.01-0.02 mm against a ~0.25 mm posterior after hole A). 9 candidates in
+# training; evaluation can pass another count (RCHPFN.forward(candidates=K)). v4 is only for the
+# mechanism gate and smoke; the decisive experiment is v5.
+base: ../v4/sim_force.yaml
+model:
+  hypothesis_source: draws
+  hypothesis_candidates: 9

@@ -346,6 +346,9 @@ class TrainingTargets(TensorRecord):
     relation_relevance_valid: Tensor | None = tensor("bool", group="relevance")
     contact_states: Tensor | None = tensor("int", group="contact")  # [B,N,N] 0 unknown/1 no/2 yes
     contact_valid: Tensor | None = tensor("bool", group="contact")
+    # Radial clearance of the inserted hole (mm), a supervised hidden state (model.clearance_state).
+    clearance: Tensor | None = tensor("float", group="clearance")  # [B]
+    clearance_valid: Tensor | None = tensor("bool", group="clearance")  # [B]
     cameras: CameraTargets | None = nested()
 
     def validate(self, cfg: ModelConfig, t: int) -> None:
@@ -372,6 +375,8 @@ class TrainingTargets(TensorRecord):
                 "relation_relevance_valid": (n, n),
                 "contact_states": (n, n),
                 "contact_valid": (n, n),
+                "clearance": (),
+                "clearance_valid": (),
             },
             b,
             "target.",
@@ -422,6 +427,9 @@ class JointBelief:
     change_logits: Tensor  # [B,K,E,time_bins+2]
     relevance_logits: Tensor  # [B,K,E]
     contact_logits: Tensor  # [B,K,E,3], unknown/no/yes
+    # model.clearance_state only: radial clearance of the hole per mode (mm), mean and std.
+    clearance_mean: Tensor | None = None  # [B,K]
+    clearance_std: Tensor | None = None  # [B,K]
 
     @property
     def weights(self) -> Tensor:
@@ -449,5 +457,10 @@ class ModelOutput:
     # validity it is scored against.
     evidence_model: Any = None
     evidence_targets: tuple | None = None
+    # Two passes except second_pass=recurrent: the explicit candidate poses [B,K,S,6] (normalized
+    # chart) the second pass conditioned on (first-pass mode means, or model.hypothesis_source=draws).
+    hypotheses: Tensor | None = None
+    # model.clearance_state: the candidates' clearances (mm) [B,K].
+    hypothesis_clearance: Tensor | None = None
 
 

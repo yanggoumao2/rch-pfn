@@ -1,0 +1,440 @@
+"""Second-pass hypotheses (team 2026-12-12): candidates along the first-pass covariance, a test-time
+candidate count, and the equal-reads recurrent control that must not use any hypothesis."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import pytest
+import torch
+from fixtures import REPO_ROOT, evidence_and_targets, smoke_config
+
+from rch_pfn.config import config_from_dict, load_config
+from rch_pfn.losses import ResearchLoss
+from rch_pfn.model import RCHPFN, draw_hypotheses
+from rch_pfn.schema import JointBelief
+
+
+def _config(**model):
+    cfg = smoke_config()
+    return replace(cfg, model=replace(cfg.model, vision=False, **model))
+
+
+def _belief(std: float, modes: int = 8, slots: int = 3, rank: int = 2, spread: float = 0.0) -> JointBelief:
+    """A collapsed first-pass belief: every mode has (nearly) the same mean, the uncertainty sits
+    in each mode's covariance (hole x, slot 1: diagonal std**2/2 plus one factor carrying std**2/2)."""
+    torch.manual_seed(0)
+    dims = slots * 6
+    mean = torch.zeros(1, modes, slots, 6)
+    mean[0, :, 1, 0] = 1.0 + spread * torch.randn(modes)
+    diagonal = torch.full((1, modes, dims), 1e-6)
+    diagonal[..., 6] = std**2 / 2
+    factor = torch.zeros(1, modes, dims, rank)
+    factor[..., 6, 0] = (std**2 / 2) ** 0.5
+    n = slots + 2
+    return JointBelief(
+        torch.zeros(1, modes), mean, diagonal, factor, torch.zeros(1, modes, n, 4),
+        torch.zeros(1, modes, n * (n - 1), 4), torch.zeros(1, modes, n * (n - 1)), torch.zeros(1, modes, n * (n - 1), 3),
+    )
+
+
+def _spread(poses: torch.Tensor) -> float:
+    """Standard deviation of the candidates' hole x (slot 1), equal weights."""
+    return float(poses[0, :, 1, 0].std(unbiased=False))
+
+
+def test_draws_pass_the_spread_gate_where_collapsed_modes_fail() -> None:
+    """Unit form of the gate: candidate spread >= half the posterior. The first-pass modes that
+    are copies of each other (v4: 0.01-0.02 mm against ~0.25 mm) fail it; draws meet it from the
+    same belief, because their spread is the belief's own covariance."""
+    std = 0.25
+    belief = _belief(std, spread=0.015)
+    assert _spread(belief.mean) < std / 2  # the old hypotheses: the mode means
+    for count in (8, 16, 64):
+        _, poses, _ = draw_hypotheses(belief, count, training=False)
+        assert _spread(poses) >= std / 2
+    _, many, _ = draw_hypotheses(belief, 256, training=False)
+    assert _spread(many) == pytest.approx(std, rel=0.15)
+
+
+def test_draws_are_centred_nested_and_fixed_at_evaluation() -> None:
+    belief = _belief(0.25)
+    parent8, poses8, _ = draw_hypotheses(belief, 8, training=False)
+    parent3, poses3, _ = draw_hypotheses(belief, 3, training=False)
+    again = draw_hypotheses(belief, 8, training=False)[1]
+    torch.testing.assert_close(poses8, again, rtol=0, atol=0)
+    torch.testing.assert_close(poses8[:, :3], poses3, rtol=0, atol=0)  # K=3 is a prefix of K=8
+    assert torch.equal(parent8[:, :3], parent3)
+    # Candidate 0 is its parent's mean; candidates 2j-1, 2j are mirror images about one mean.
+    mean = belief.mean[0, parent8[0]]
+    torch.testing.assert_close(poses8[0, 0], mean[0])
+    torch.testing.assert_close(poses8[0, 1] + poses8[0, 2], 2 * mean[1])
+    assert not torch.allclose(poses8[0, 1], poses8[0, 2])
+
+
+def test_draws_follow_mode_weights() -> None:
+    belief = _belief(0.01)
+    belief.mean[0, 3, 1, 0] = 5.0
+    belief.logits[0, 3] = 20.0  # all weight on mode 3
+    parent, poses, _ = draw_hypotheses(belief, 9, training=False)
+    assert (parent == 3).all()
+    assert (poses[0, :, 1, 0] - 5.0).abs().max() < 0.1
+
+
+def test_candidate_count_can_change_at_test_time_without_touching_the_first_pass() -> None:
+    cfg = _config(hypothesis_source="draws", hypothesis_candidates=4)
+    model = RCHPFN(cfg.model).eval()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    with torch.no_grad():
+        outputs = {k: model(evidence, targets.future_actions, candidates=k) for k in (None, 2, 16)}
+    assert outputs[None].final.logits.shape == (1, 4)
+    for k in (2, 16):
+        out = outputs[k]
+        assert out.final.logits.shape == (1, k) and out.final.mean.shape[1] == k
+        assert out.hypotheses.shape == (1, k, cfg.model.slots, 6)
+        assert out.prediction["mixture_logits"].shape[1] == k * cfg.model.predictive_samples
+        torch.testing.assert_close(out.first.mean, outputs[None].first.mean, rtol=0, atol=0)
+        torch.testing.assert_close(out.hypotheses[:, :2], outputs[2].hypotheses, rtol=0, atol=0)
+    # Candidates are exchangeable: candidate 1 of K=2 decodes as candidate 1 of K=16.
+    torch.testing.assert_close(outputs[16].final.mean[:, :2], outputs[2].final.mean, rtol=1e-5, atol=1e-6)
+    with pytest.raises(ValueError, match="candidate_seed need"):
+        RCHPFN(_config().model).eval()(evidence, candidates=4)
+
+
+def test_draws_train_and_keep_the_first_pass_belief_out_of_the_second_pass_gradient() -> None:
+    cfg = _config(hypothesis_source="draws", hypothesis_candidates=5)
+    model = RCHPFN(cfg.model).train()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    output = model(evidence, targets.future_actions)
+    assert not output.hypotheses.requires_grad
+    # The second pass cannot narrow the first-pass belief that sets the candidate spread.
+    for name in ("mean", "diagonal", "factor", "logits"):
+        grad = torch.autograd.grad(output.final.mean.sum(), getattr(output.first, name), retain_graph=True, allow_unused=True)[0]
+        assert grad is None or not grad.abs().any(), name
+    loss, metrics = ResearchLoss(cfg)(output, evidence, targets)
+    assert torch.isfinite(loss)
+    loss.backward()
+    for module in (model.hypothesis_state, model.conditioner):
+        assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in module.parameters())
+    assert model.candidate_mode.grad is not None and model.candidate_mode.grad.abs().sum() > 0
+
+
+def _final_with_scrambled_first_belief(cfg) -> tuple[torch.Tensor, torch.Tensor]:
+    """Final mean as is, and with every first-pass belief field replaced by noise."""
+    model = RCHPFN(cfg.model).eval()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    calls = {"n": 0}
+
+    def scramble(_module, _inputs, belief):
+        calls["n"] += 1
+        if calls["n"] % 2 == 0:  # the second call is the second pass
+            return belief
+        generator = torch.Generator().manual_seed(calls["n"])
+        noise = {name: None if v is None else torch.randn(v.shape, generator=generator) * 3 for name, v in vars(belief).items()}
+        noise["diagonal"] = noise["diagonal"].abs() + 0.01
+        return JointBelief(**noise)
+
+    with torch.no_grad():
+        plain = model(evidence, targets.future_actions).final.mean
+        calls["n"] = 0
+        handle = model.graph.register_forward_hook(scramble)
+        try:
+            scrambled = model(evidence, targets.future_actions).final.mean
+        finally:
+            handle.remove()
+    return plain, scrambled
+
+
+def test_recurrent_control_uses_no_first_pass_hypothesis() -> None:
+    """The depth control must be blind to the first-pass belief; the two-pass model is not."""
+    plain, scrambled = _final_with_scrambled_first_belief(_config(second_pass="recurrent"))
+    torch.testing.assert_close(plain, scrambled, rtol=0, atol=0)
+    plain, scrambled = _final_with_scrambled_first_belief(_config())
+    assert not torch.allclose(plain, scrambled)
+
+
+def test_recurrent_control_has_the_same_reads_and_nearly_the_same_parameters() -> None:
+    base = RCHPFN(_config().model)
+    control = RCHPFN(_config(second_pass="recurrent").model)
+    evidence, targets = evidence_and_targets(base.cfg, cameras=False)
+    reads = {}
+    for name, model in (("base", base), ("control", control)):
+        count = {"queries": 0}
+        hook = model.core.register_forward_pre_hook(lambda _m, args, c=count: c.__setitem__("queries", c["queries"] + args[2].shape[0] * args[2].shape[1]))
+        with torch.no_grad():
+            model.eval()(evidence, targets.future_actions)
+        hook.remove()
+        reads[name] = count["queries"]
+    assert reads["base"] == reads["control"]
+    extra = sum(p.numel() for p in control.parameters()) - sum(p.numel() for p in base.parameters())
+    assert extra == base.cfg.modes * base.cfg.dim * 2
+    names = {n for n, _ in base.named_parameters()}
+    assert names | {"blind_hypothesis"} == {n for n, _ in control.named_parameters()}
+
+
+def test_new_switches_leave_the_initialization_of_existing_parameters_unchanged() -> None:
+    """Default: no new parameter. Switched on: the new one is created last, so with the same seed
+    every existing parameter starts from the same values (same RNG stream)."""
+    torch.manual_seed(5)
+    base = dict(RCHPFN(_config().model).named_parameters())
+    assert not any(n.startswith(("blind_hypothesis", "candidate_mode")) for n in base)
+    for switch, new in (({"hypothesis_source": "draws"}, "candidate_mode"), ({"second_pass": "recurrent"}, "blind_hypothesis")):
+        torch.manual_seed(5)
+        other = dict(RCHPFN(_config(**switch).model).named_parameters())
+        assert set(other) == set(base) | {new}
+        for name, value in base.items():
+            assert torch.equal(other[name], value), name
+
+
+@pytest.mark.parametrize(
+    "model, message",
+    [
+        ({"hypothesis_source": "sigma"}, "hypothesis_source"),
+        ({"second_pass": "loop"}, "second_pass"),
+        ({"hypothesis_source": "draws", "rounds": 1}, "rounds=2"),
+        ({"second_pass": "recurrent", "rounds": 1}, "rounds=2"),
+        ({"second_pass": "recurrent", "hypothesis_source": "draws"}, "recurrent"),
+        ({"second_pass": "recurrent", "reread_forward_model": True}, "recurrent"),
+        ({"hypothesis_candidates": 4}, "hypothesis_source=draws"),
+        ({"hypothesis_source": "draws", "hypothesis_candidates": -1}, "non-negative"),
+        ({"reread_values": True, "second_pass": "recurrent"}, "reread_values"),
+        ({"reread_values": True, "rounds": 1}, "rounds=2"),
+        ({"second_pass": "score", "hypothesis_source": "draws"}, "second_pass=score"),
+        ({"second_pass": "score", "reread_forward_model": True}, "second_pass=score"),
+        ({"second_pass": "shared_read"}, "second_pass=shared_read"),
+        ({"clearance_prior_mm": [0.9, 0.2]}, "clearance_prior_mm"),
+        ({"clearance_prior_every": 3, "clearance_state": True}, "clearance_prior_every"),
+    ],
+)
+def test_hypothesis_switches_are_validated(model, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        config_from_dict({"model": model})
+
+
+def test_values_channel_carries_the_hypothesis_into_the_reread() -> None:
+    """Change A: with query and bias conditioning off, only the per-hypothesis values can make the
+    second pass depend on the first-pass belief; without them it cannot."""
+    off = _config(hypothesis_source="draws", condition_history=False)
+    plain, scrambled = _final_with_scrambled_first_belief(off)
+    torch.testing.assert_close(plain, scrambled, rtol=0, atol=0)
+    on = _config(hypothesis_source="draws", condition_history=False, reread_values=True, reread_forward_model=True)
+    torch.manual_seed(3)
+    model = RCHPFN(on.model)
+    with torch.no_grad():
+        model.conditioner.values.weight.normal_(0, 0.1)
+    evidence, targets = evidence_and_targets(on.model, cameras=False)
+    model.eval()
+    with torch.no_grad():
+        base = model(evidence, targets.future_actions).final.mean
+        handle = model.hypothesis_state.register_forward_pre_hook(lambda _m, args: (args[0] + 1.0,))
+        unchanged = model(evidence, targets.future_actions).final.mean  # hyp embedding is not read
+        handle.remove()
+        handle = model.conditioner.register_forward_pre_hook(
+            lambda _m, args: (*args[:5], args[5] + 0.5) if args[5] is not None else None
+        )
+        moved = model(evidence, targets.future_actions).final.mean  # explicit states feed the values
+        handle.remove()
+    torch.testing.assert_close(base, unchanged, rtol=0, atol=0)
+    assert not torch.allclose(base, moved)
+
+
+def test_values_channel_starts_closed() -> None:
+    """At initialization change A reads exactly the plain history (zero map), so it starts from the
+    model it extends and the values channel opens only through training."""
+    torch.manual_seed(4)
+    base = RCHPFN(_config(hypothesis_source="draws").model).eval()
+    extended = RCHPFN(_config(hypothesis_source="draws", reread_values=True).model).eval()
+    missing, unexpected = extended.load_state_dict(base.state_dict(), strict=False)
+    assert set(missing) == {"conditioner.values.weight", "conditioner.values.bias"} and not unexpected
+    evidence, targets = evidence_and_targets(base.cfg, cameras=False)
+    with torch.no_grad():
+        a, b = base(evidence, targets.future_actions, candidates=6), extended(evidence, targets.future_actions, candidates=6)
+    torch.testing.assert_close(a.final.mean, b.final.mean, rtol=1e-5, atol=1e-6)
+    # It trains: the values map gets a gradient.
+    extended.train()
+    out = extended(evidence, targets.future_actions)
+    ResearchLoss(_config(hypothesis_source="draws", reread_values=True))(out, evidence, targets)[0].backward()
+    assert extended.conditioner.values.weight.grad.abs().sum() > 0
+
+
+def test_likelihood_scoring_ranks_candidates_by_how_well_they_predict_the_history() -> None:
+    """Change B: with a strong fit scale the heaviest candidate is the one whose predicted evidence
+    matches the history best, for any candidate count."""
+    cfg = _config(hypothesis_source="draws", reread_forward_model=True)
+    model = RCHPFN(cfg.model).eval()
+    with torch.no_grad():
+        model.fit_scale.fill_(1e6)
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    for k in (4, 16):
+        with torch.no_grad():
+            out = model(evidence, targets.future_actions, candidates=k)
+        error = out.reconstruction_error.sum((-1, -2))[0]
+        assert int(out.final.logits[0].argmax()) == int(error.argmin())
+
+
+def test_v4hyp_configurations_load() -> None:
+    folder = REPO_ROOT / "configs" / "labutopia" / "v4hyp"
+    loaded = {path.stem: load_config(path).model for path in sorted(folder.glob("*.yaml"))}
+    assert loaded["draws"].hypothesis_source == "draws" and loaded["draws"].rounds == 2
+    assert loaded["recurrent"].second_pass == "recurrent"
+    v4 = load_config(REPO_ROOT / "configs" / "labutopia" / "v4" / "sim_force.yaml").model
+    for model in loaded.values():  # only the new switches differ from the v4 main model
+        differ = {f for f in vars(v4) if getattr(v4, f) != getattr(model, f)}
+        assert differ <= {"hypothesis_source", "hypothesis_candidates", "second_pass", "reread_values", "reread_forward_model"}
+    assert loaded["draws"].hypothesis_candidates == 9  # Q-2: odd, centred on the mean
+
+
+def test_train_system_ids_exclude_train_systems() -> None:
+    with pytest.raises(ValueError, match="not both"):
+        config_from_dict({"train": {"train_system_ids": ["a"], "train_systems": 6}})
+    assert config_from_dict({"train": {"train_system_ids": ["a", "b"]}}).train.train_system_ids == ["a", "b"]
+
+
+def _core_calls(model, evidence, targets, **kwargs) -> list[int]:
+    """Queries per call of the shared context core in one forward pass."""
+    calls = []
+    hook = model.core.register_forward_pre_hook(lambda _m, args: calls.append(args[2].shape[0] * args[2].shape[1]))
+    with torch.no_grad():
+        model.eval()(evidence, targets.future_actions, **kwargs)
+    hook.remove()
+    return calls
+
+
+def test_control_arms_have_the_stated_reads_and_parameters() -> None:
+    """Accounting of the comparison arms (reviewer A-M4 / O2-O4): reads through the single shared core
+    and parameter counts, asserted rather than described."""
+    one = {"edge_chunk_size": 1024}  # every read in one core call
+    arms = {
+        "two_pass": _config(**one),
+        "one_pass": _config(rounds=1, **one),
+        "recurrent": _config(second_pass="recurrent", **one),  # O2
+        "draws_fm": _config(hypothesis_source="draws", reread_forward_model=True, **one),
+        "score": _config(hypothesis_source="draws", reread_forward_model=True, second_pass="score", **one),  # O4
+    }
+    models = {name: RCHPFN(cfg.model) for name, cfg in arms.items()}
+    params = {name: sum(p.numel() for p in m.parameters()) for name, m in models.items()}
+    evidence, targets = evidence_and_targets(models["two_pass"].cfg, cameras=False)
+    calls = {name: _core_calls(m, evidence, targets) for name, m in models.items()}
+    m, d, edges = arms["two_pass"].model.modes, arms["two_pass"].model.dim, models["two_pass"].edge_index.shape[1]
+    # One core module serves every read (weights shared between the first and second read).
+    assert all(sum(1 for mod in model.modules() if type(mod).__name__ == "SharedContextCore") == 1 for model in models.values())
+    assert calls["two_pass"] == calls["recurrent"] == calls["draws_fm"] == [edges, m * edges]
+    assert calls["one_pass"] == calls["score"] == [edges]  # O4 never reads again
+    assert params["one_pass"] == params["two_pass"]
+    assert params["recurrent"] == params["two_pass"] + m * 2 * d
+    assert params["score"] == params["draws_fm"]
+
+
+def test_score_control_selects_among_candidates_without_rereading() -> None:
+    cfg = _config(hypothesis_source="draws", reread_forward_model=True, second_pass="score", hypothesis_candidates=6)
+    model = RCHPFN(cfg.model).eval()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    with torch.no_grad():
+        model.fit_scale.fill_(1e6)
+        out = model(evidence, targets.future_actions, candidates=12)
+    torch.testing.assert_close(out.final.mean, out.hypotheses, rtol=0, atol=0)  # candidates kept as drawn
+    error = out.reconstruction_error.sum((-1, -2))[0]
+    assert int(out.final.logits[0].argmax()) == int(error.argmin())
+    model.train()
+    out = model(evidence, targets.future_actions)
+    ResearchLoss(cfg)(out, evidence, targets)[0].backward()
+    assert model.fit_scale.grad is not None and model.conditioner.observe[0].weight.grad.abs().sum() > 0
+
+
+def _clearance_targets(cfg, value: float = 0.5):
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    return evidence, replace(targets, clearance=torch.tensor([value]), clearance_valid=torch.tensor([True]))
+
+
+def test_clearance_candidates_vary_with_the_pose_and_reach_the_written_prior() -> None:
+    """Q-1: candidates vary the clearance with their pose draw, and every n-th candidate takes a
+    clearance from the written-down prior, also outside what the first pass believes."""
+    belief = _belief(0.25)
+    belief.clearance_mean = torch.full((1, 8), 0.4)  # a first pass sure the clearance is 0.4 mm
+    belief.clearance_std = torch.full((1, 8), 0.02)
+    parent, poses, clearance = draw_hypotheses(belief, 9, training=False, prior_mm=(0.2, 0.9), prior_every=3)
+    prior = torch.tensor([k >= 3 and k % 3 == 0 for k in range(9)])
+    drawn = clearance[0, ~prior]
+    assert drawn[0] == pytest.approx(0.4) and (drawn - 0.4).abs().max() < 0.1
+    torch.testing.assert_close(drawn[1] + drawn[2], torch.tensor(0.8))  # antithetic with the pose
+    assert ((clearance[0, prior] >= 0.2) & (clearance[0, prior] <= 0.9)).all()
+    assert (clearance[0, prior] - 0.4).abs().max() > 0.1  # outside the first pass's belief
+    larger = draw_hypotheses(belief, 33, training=False, prior_mm=(0.2, 0.9), prior_every=3)[2]
+    torch.testing.assert_close(larger[:, :9], clearance, rtol=0, atol=0)  # nested
+    assert larger[0, 3::3].max() - larger[0, 3::3].min() > 0.4  # the prior grid spans the range
+
+
+def test_clearance_state_is_supervised_and_read_by_the_forward_model() -> None:
+    cfg = _config(hypothesis_source="draws", reread_forward_model=True, clearance_state=True, clearance_prior_every=3,
+                  hypothesis_candidates=9)
+    model = RCHPFN(cfg.model).train()
+    evidence, targets = _clearance_targets(cfg)
+    out = model(evidence, targets.future_actions)
+    assert out.first.clearance_mean.shape == (1, cfg.model.modes) and out.hypothesis_clearance.shape == (1, 9)
+    loss, metrics = ResearchLoss(cfg)(out, evidence, targets)
+    assert metrics["clearance_labels"] == 1 and metrics["clearance_nll"] != 0
+    loss.backward()
+    assert model.graph.clearance.weight.grad.abs().sum() > 0
+    # The clearance is an explicit-state input of the forward model (its last column before the weight).
+    model.eval()
+    with torch.no_grad():
+        base = model(evidence, targets.future_actions).reconstruction_error
+        hook = model.conditioner.register_forward_pre_hook(lambda _m, a: (*a[:5], torch.cat([a[5][..., :-1], a[5][..., -1:] + 1], -1)))
+        moved = model(evidence, targets.future_actions).reconstruction_error
+        hook.remove()
+    assert not torch.allclose(base, moved)
+    # The true-state score uses the true clearance: another label, another score.
+    other = replace(targets, clearance=torch.tensor([0.85]))
+    with torch.no_grad():
+        again = model(evidence, targets.future_actions)
+    assert ResearchLoss(cfg)(again, evidence, other)[1]["evidence_model"] != ResearchLoss(cfg)(again, evidence, targets)[1]["evidence_model"]
+    # Not an input: the clearance label never changes the forward pass.
+    with torch.no_grad():
+        torch.testing.assert_close(model(evidence, other.future_actions).final.mean, again.final.mean, rtol=0, atol=0)
+
+
+def test_evaluation_draw_seed_changes_candidates_not_the_first_pass() -> None:
+    cfg = _config(hypothesis_source="draws", hypothesis_candidates=9)
+    model = RCHPFN(cfg.model).eval()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    with torch.no_grad():
+        default, zero, one = (model(evidence, targets.future_actions, **kw) for kw in ({}, {"candidate_seed": 0}, {"candidate_seed": 1}))
+    torch.testing.assert_close(default.hypotheses, zero.hypotheses, rtol=0, atol=0)
+    assert not torch.allclose(default.hypotheses[:, 1:], one.hypotheses[:, 1:])
+    torch.testing.assert_close(default.first.mean, one.first.mean, rtol=0, atol=0)
+
+
+def test_shared_read_control_reads_once_for_all_candidates() -> None:
+    """Q-4 (O4b): the scorer's read is shared and hypothesis-free: other candidates leave it bitwise
+    unchanged, while the candidate scores change."""
+    cfg = _config(hypothesis_source="draws", second_pass="shared_read", hypothesis_candidates=9, edge_chunk_size=1024)
+    model = RCHPFN(cfg.model).eval()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    reads = []
+    hook = model.core.register_forward_hook(lambda _m, _a, out: reads.append(out.clone()))
+    with torch.no_grad():
+        a = model(evidence, targets.future_actions)
+        b = model(evidence, targets.future_actions, candidate_seed=1)
+        c = model(evidence, targets.future_actions, candidates=17)
+    hook.remove()
+    assert len(reads) == 6 and reads[1].shape[1] == 1  # first read, then ONE shared read per forward
+    torch.testing.assert_close(reads[1], reads[3], rtol=0, atol=0)
+    torch.testing.assert_close(reads[1], reads[5], rtol=0, atol=0)
+    assert not torch.allclose(a.final.logits, b.final.logits)
+    torch.testing.assert_close(a.final.mean, a.hypotheses, rtol=0, atol=0)
+    assert c.final.logits.shape == (1, 17)
+    extra = sum(p.numel() for p in model.parameters()) - sum(p.numel() for p in RCHPFN(_config(hypothesis_source="draws").model).parameters())
+    assert extra == sum(p.numel() for p in model.shared_scorer.parameters())
+
+
+def test_first_pass_hole_offset_score_is_off_by_default() -> None:
+    cfg = _config()
+    model = RCHPFN(cfg.model).train()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    out = model(evidence, targets.future_actions)
+    base, metrics = ResearchLoss(cfg)(out, evidence, targets)
+    assert "hole_offset_first_nll" not in metrics and "clearance_nll" not in metrics
+    on = replace(cfg, train=replace(cfg.train, hole_offset_first_weight=1.0))
+    loss, metrics_on = ResearchLoss(on)(out, evidence, targets)
+    expected = base + on.train.round1_weight * metrics_on["hole_offset_first_nll"]
+    assert float(loss.detach()) == pytest.approx(float(expected.detach()), rel=1e-6)

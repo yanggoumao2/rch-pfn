@@ -247,9 +247,14 @@ class SceneDecoder(nn.Module):
         self.change = nn.Linear(cfg.dim, cfg.time_bins + 2)
         self.relevance = nn.Linear(cfg.dim, 1)
         self.contact = nn.Linear(cfg.dim, 3)
+        if cfg.clearance_state:
+            # Radial clearance of the hole (mm), a hidden scalar of the explicit state (Q-1).
+            self.clearance = nn.Linear(cfg.dim, 2)
 
-    def forward(self, edge_features: Tensor, latest_nodes: Tensor, background: Tensor, edge_index: Tensor) -> JointBelief:
-        # edge_features [B,K,E,D]; both passes call exactly this same decoder.
+    def forward(self, edge_features: Tensor, latest_nodes: Tensor, background: Tensor, edge_index: Tensor,
+                mode: Tensor | None = None) -> JointBelief:
+        # edge_features [B,K,E,D]; both passes call exactly this same decoder. ``mode`` [B,K,1,D]
+        # replaces the learned mode tokens (exchangeable candidates, model.hypothesis_source=draws).
         b, k, _, d = edge_features.shape
         n, s, cfg = latest_nodes.shape[1], self.cfg.slots, self.cfg
         nodes = latest_nodes[:, None].expand(-1, k, -1, -1).clone()
@@ -257,13 +262,20 @@ class SceneDecoder(nn.Module):
         aggregate.index_add_(2, edge_index[0], edge_features)
         aggregate.index_add_(2, edge_index[1], edge_features)
         nodes = nodes + aggregate / (2 * (n - 1))
-        mode = self.modes[None, :k, None].expand(b, -1, -1, -1)
+        if mode is None:
+            mode = self.modes[None, :k, None].expand(b, -1, -1, -1)
         bg = background[:, None, None].expand(-1, k, -1, -1)
         decoded = self.graph(torch.cat([nodes, mode, bg], 2).reshape(b * k, n + 2, d)).reshape(b, k, n + 2, d)
         nodes = decoded[:, :, :n]
         diagonal = (F.softplus(self.variance(nodes[:, :, :s])) + cfg.min_std).square().flatten(-2)
         factor = self.factor(nodes[:, :, :s]).reshape(b, k, s * 6, cfg.covariance_rank) / math.sqrt(cfg.covariance_rank)
         relation = self.relations(torch.cat([nodes[:, :, edge_index[0]], nodes[:, :, edge_index[1]]], -1))
+        clearance_mean = clearance_std = None
+        if cfg.clearance_state:
+            centre, half = clearance_chart(cfg)
+            raw = self.clearance(decoded[:, :, n])
+            clearance_mean = centre + half * raw[..., 0]
+            clearance_std = half * F.softplus(raw[..., 1]) + 0.01
         return JointBelief(
             self.score(decoded[:, :, n]).squeeze(-1),
             self.pose(nodes[:, :, :s]),
@@ -273,6 +285,8 @@ class SceneDecoder(nn.Module):
             self.change(relation),
             self.relevance(relation).squeeze(-1),
             self.contact(relation),
+            clearance_mean,
+            clearance_std,
         )
 
 
@@ -287,7 +301,14 @@ class HistoryConditioner(nn.Module):
         self.condition = mlp(d * 3 + 4, d, d + 1)
         if cfg.reread_forward_model:
             # Evidence implied by an explicit state (two node poses + change timing per edge).
-            self.observe = mlp(12 + cfg.time_bins + 2 + cfg.action_dim + 4, d, d)
+            self.observe = mlp(12 + cfg.time_bins + 2 + int(cfg.clearance_state) + cfg.action_dim + 4, d, d)
+        if cfg.reread_values:
+            # Change A: the reread's values are the history as seen under each hypothesis, the
+            # tokens plus a map of [residual, expected]. Zero start: the first step reads the
+            # plain history, so the values channel opens only as far as training pays for it.
+            self.values = nn.Linear(d * 2, d)
+            nn.init.zeros_(self.values.weight)
+            nn.init.zeros_(self.values.bias)
 
     def predict_evidence(self, explicit: Tensor, actions: Tensor, times: Tensor) -> Tensor:
         """[B,K,E,X] explicit states, [B,L,A] segment actions, [B,L] times -> [B,K,E,L,D]."""
@@ -316,7 +337,95 @@ class HistoryConditioner(nn.Module):
         delta = (conditioned[..., :d] * support).sum(-2) / support.sum(-2).clamp_min(1)
         bias = (self.cfg.bias_bound * conditioned[..., -1].tanh()).masked_fill(~valid[:, None, None], 0)
         error = residual.square().mean(-1).masked_fill(~valid[:, None, None], 0)
-        return delta, bias, error
+        tokens = None
+        if self.cfg.reread_values:
+            tokens = context[:, None] + self.values(torch.cat([residual, expected], -1))  # [B,K,E,L,D]
+        return delta, bias, error, tokens
+
+
+def _van_der_corput(count: int, device) -> Tensor:
+    """Base-2 radical inverse 0, 1/2, 1/4, 3/4, ...: a nested low-discrepancy grid on [0, 1)."""
+    values = []
+    for index in range(count):
+        value, denominator = 0.0, 1.0
+        while index:
+            denominator *= 2
+            value += (index % 2) / denominator
+            index //= 2
+        values.append(value)
+    return torch.tensor(values, device=device)
+
+
+def clearance_chart(cfg: ModelConfig) -> tuple[float, float]:
+    """Centre and half width (mm) of the written-down clearance prior; the explicit state carries
+    (clearance - centre) / half width."""
+    low, high = cfg.clearance_prior_mm
+    return (low + high) / 2, (high - low) / 2
+
+
+@torch.no_grad()
+def draw_hypotheses(
+    belief: JointBelief, count: int, training: bool, seed: int = 0,
+    prior_mm: tuple[float, float] | None = None, prior_every: int = 0,
+) -> tuple[Tensor, Tensor, Tensor | None]:
+    """Candidate states along the first-pass belief (model.hypothesis_source=draws).
+
+    Returns parent components [B,K], poses [B,K,S,6] (normalized chart) and, when the belief has a
+    clearance head, clearances [B,K] (mm); all detached, so the second pass cannot narrow the
+    first-pass belief to make its own job easier: the spread of the candidates is the first pass's
+    own uncertainty. Candidate 0 is a component mean; candidates 2j-1 and 2j are an antithetic pair
+    (mean +- the same correlated draw, clearance included) of one component, so every set is
+    centred. Components are chosen by inverse CDF of a van der Corput grid. With ``prior_every``
+    n > 0, candidates n, 2n, ... take their clearance from the written-down prior range instead
+    (nested grid over it): the candidates then cover clearances the training data never showed
+    (reviewer C-9 / Q-1). At evaluation the noise and grid offset are fixed by ``seed`` (seed 0:
+    streams 1729, 1730, 1731, offset 0.5), so a set of K candidates is a prefix of any larger set
+    and a scene never depends on its batch.
+    """
+    b, m, s, _ = belief.mean.shape
+    device, dims, rank = belief.mean.device, s * 6, belief.factor.shape[-1]
+    groups = count // 2 + 1  # candidate 0, then pairs
+    if training:
+        offset = torch.rand(b, 1, device=device)
+        diag_noise = torch.randn(b, groups, dims, device=device)
+        shared_noise = torch.randn(b, groups, rank, device=device)
+        clearance_noise = torch.randn(b, groups, device=device)
+    else:
+        offset = torch.full((b, 1), (0.5 + 0.6180339887 * seed) % 1.0, device=device)
+        # One row per call from one stream: the draws of a smaller K are a prefix of a larger K's.
+        generators = [torch.Generator(device=device).manual_seed(1729 + 3 * seed + i) for i in range(3)]
+        diag_noise = torch.stack([torch.randn(dims, device=device, generator=generators[0]) for _ in range(groups)])
+        shared_noise = torch.stack([torch.randn(rank, device=device, generator=generators[1]) for _ in range(groups)])
+        clearance_noise = torch.stack([torch.randn((), device=device, generator=generators[2]) for _ in range(groups)])
+        diag_noise, shared_noise = diag_noise.expand(b, -1, -1), shared_noise.expand(b, -1, -1)
+        clearance_noise = clearance_noise.expand(b, -1)
+    cdf = belief.weights.float().cumsum(-1)
+    # Inverse CDF on the open interval, so a grid point at exactly 0 cannot pick a weightless mode.
+    grid = ((_van_der_corput(groups, device)[None] + offset) % 1.0).to(cdf.dtype) * (1 - 2e-4) + 1e-4
+    group_parent = torch.searchsorted(cdf.contiguous(), grid.contiguous()).clamp_max(m - 1)
+    # Candidate k belongs to group ceil(k/2); its sign is + for odd k, - for even k > 0, 0 for k = 0.
+    index = torch.arange(count, device=device)
+    group = (index + 1) // 2
+    sign = torch.where(index == 0, 0.0, torch.where(index % 2 == 1, 1.0, -1.0)).to(belief.mean.dtype)
+    parent = group_parent[:, group]
+    rows = torch.arange(b, device=device)[:, None]
+    mean = belief.mean.flatten(-2)[rows, parent]
+    std = belief.diagonal[rows, parent].sqrt()
+    factor = belief.factor[rows, parent]
+    noise = std * diag_noise[:, group] + (factor @ shared_noise[:, group, :, None]).squeeze(-1)
+    poses = mean + sign[None, :, None] * noise
+    clearance = None
+    if belief.clearance_mean is not None:
+        clearance = belief.clearance_mean[rows, parent] + sign * belief.clearance_std[rows, parent] * clearance_noise[:, group]
+        if prior_every and prior_mm is not None:
+            prior = (index >= prior_every) & (index % prior_every == 0)
+            if prior.any():
+                low, high = prior_mm
+                ordinal = index[prior] // prior_every - 1
+                values = low + (high - low) * ((_van_der_corput(int(ordinal.max()) + 1, device)[ordinal] + 0.5) % 1.0)
+                clearance = clearance.clone()
+                clearance[:, prior] = values.to(clearance.dtype)
+    return parent, poses.reshape(b, count, s, 6), clearance
 
 
 class ActionPredictor(nn.Module):
@@ -399,7 +508,7 @@ class RCHPFN(nn.Module):
         self.core = SharedContextCore(cfg)
         self.graph = SceneDecoder(cfg)
         self.conditioner = HistoryConditioner(cfg)
-        self.hypothesis_state = mlp(12 + cfg.time_bins + 3, d, d * 2)
+        self.hypothesis_state = mlp(12 + cfg.time_bins + 3 + int(cfg.clearance_state), d, d * 2)
         if cfg.reread_forward_model:
             # How strongly evidence fit moves the mode weights; softplus(-2) = 0.13 at start.
             self.fit_scale = nn.Parameter(torch.tensor(-2.0))
@@ -412,6 +521,19 @@ class RCHPFN(nn.Module):
         n = cfg.slots + 2
         edge = torch.ones(n, n, dtype=torch.bool).fill_diagonal_(False).nonzero().T
         self.register_buffer("edge_index", edge, persistent=False)
+        # New parameters are created last and only when switched on, so a default configuration
+        # initializes, and loads, exactly as before.
+        if cfg.second_pass == "recurrent":
+            # Control (same reads, near-same parameters): the conditioner sees learned constants
+            # in place of first-pass hypotheses; the second read continues from the first read.
+            self.blind_hypothesis = nn.Parameter(torch.randn(1, cfg.modes, 1, d * 2) * 0.02)
+        if cfg.hypothesis_source == "draws":
+            # One token for every candidate: candidates are exchangeable, so K can change at test time.
+            self.candidate_mode = nn.Parameter(torch.randn(1, 1, 1, d) * 0.02)
+        if cfg.second_pass == "shared_read":
+            # Control O4b: one hypothesis-free reread shared by all candidates, then a scorer of
+            # [shared read, candidate] pairs; candidates are kept as drawn.
+            self.shared_scorer = mlp(d * 3, d, 1)
 
     def _pool_segments(self, features: Tensor, evidence: EvidenceBatch) -> tuple:
         length = int(evidence.segment_ids[evidence.frame_valid].max()) + 1
@@ -438,6 +560,28 @@ class RCHPFN(nn.Module):
             chunks.append(self.core(ctx, ok, q, local_bias).reshape(b, count, k, d).permute(0, 2, 1, 3))
         return torch.cat(chunks, 2)
 
+    def _explicit_state(self, poses: Tensor, change: Tensor, clearance: Tensor | None, weights: Tensor) -> Tensor:
+        """[B,K,E,X] per-edge explicit state: both node poses (anchors zero), change timing, the
+        normalized clearance (model.clearance_state) and, last, the hypothesis weight."""
+        edge, edges = self.edge_index, self.edge_index.shape[1]
+        pose_chart = F.pad(poses, (0, 0, 0, 2))
+        parts = [pose_chart[:, :, edge[0]], pose_chart[:, :, edge[1]], change]
+        if self.cfg.clearance_state:
+            centre, half = clearance_chart(self.cfg)
+            parts.append(((clearance - centre) / half)[:, :, None, None].expand(-1, -1, edges, -1))
+        parts.append(weights[:, :, None, None].expand(-1, -1, edges, -1))
+        return torch.cat(parts, -1)
+
+    def _read_each(self, tokens: Tensor, valid: Tensor, queries: Tensor, bias: Tensor) -> Tensor:
+        """One read per hypothesis of its own history tokens [B,K,E,L,D] (model.reread_values)."""
+        b, k, e, length, d = tokens.shape
+        queries = queries.expand(b, k, -1, -1)
+        read = self._read(
+            tokens.reshape(b * k, e, length, d), valid.repeat_interleave(k, 0),
+            queries.reshape(b * k, 1, e, d), bias.reshape(b * k, 1, e, length),
+        )
+        return read.reshape(b, k, e, d)
+
     def _read_recorder(self, relation: Tensor, tokens: Tensor, valid: Tensor) -> Tensor:
         """Every relation attends to the frame's recorder tokens (plus a null token)."""
         b, t, e, d = relation.shape
@@ -449,7 +593,10 @@ class RCHPFN(nn.Module):
         )[0]
         return read.reshape(b, t, e, d)
 
-    def forward(self, evidence: EvidenceBatch, future_actions: Tensor | None = None) -> ModelOutput:
+    def forward(self, evidence: EvidenceBatch, future_actions: Tensor | None = None,
+                candidates: int | None = None, candidate_seed: int = 0) -> ModelOutput:
+        """``candidates`` overrides the number of second-pass hypotheses and ``candidate_seed`` picks
+        another fixed evaluation draw (hypothesis_source=draws; seed 0 is the default draw)."""
         if not isinstance(evidence, EvidenceBatch):
             raise TypeError("model requires EvidenceBatch, never a dictionary containing GT")
         evidence.validate(self.cfg)
@@ -509,24 +656,63 @@ class RCHPFN(nn.Module):
         latest_nodes = nodes[rows, latest_index]
         background = visual["background"][rows, latest_index]
         initial_query = self.query.expand(b, edges, -1) + task[:, None]
-        first = self.graph(self._read(context, valid, initial_query[:, None]).expand(-1, cfg.modes, -1, -1), latest_nodes, background, edge)
-        read_bias = reconstruction_error = None
+        first_read = self._read(context, valid, initial_query[:, None])
+        first = self.graph(first_read.expand(-1, cfg.modes, -1, -1), latest_nodes, background, edge)
+        read_bias = reconstruction_error = hypotheses = hypothesis_clearance = None
         evidence_targets = None
         final = first
+        if (candidates is not None or candidate_seed) and (cfg.rounds != 2 or cfg.hypothesis_source != "draws"):
+            raise ValueError("candidates/candidate_seed need model.hypothesis_source=draws (two passes)")
         if cfg.rounds == 2:
-            hyp = torch.cat([first.node_features[:, :, edge[0]], first.node_features[:, :, edge[1]]], -1)
-            pose_chart = F.pad(first.mean, (0, 0, 0, 2))
-            explicit_state = torch.cat(
-                [pose_chart[:, :, edge[0]], pose_chart[:, :, edge[1]], first.change_logits.softmax(-1),
-                 first.weights[:, :, None, None].expand(-1, -1, edges, -1)],
-                -1,
-            )
-            delta, read_bias, reconstruction_error = self.conditioner(
-                hyp + self.hypothesis_state(explicit_state), context, actions, times, valid, explicit_state[..., :-1]
+            mode = query = None
+            explicit_state = hypothesis_clearance = None
+            if cfg.second_pass == "recurrent":
+                hyp = self.blind_hypothesis.expand(b, -1, edges, -1)
+                query = first_read
+            elif cfg.hypothesis_source == "draws":
+                count = candidates or cfg.hypothesis_candidates or cfg.modes
+                parent, hypotheses, hypothesis_clearance = draw_hypotheses(
+                    first, count, self.training, candidate_seed, tuple(cfg.clearance_prior_mm), cfg.clearance_prior_every
+                )
+                rows = torch.arange(b, device=context.device)[:, None]
+                parent_nodes = first.node_features[rows, parent]
+                hyp = torch.cat([parent_nodes[:, :, edge[0]], parent_nodes[:, :, edge[1]]], -1)
+                explicit_state = self._explicit_state(
+                    hypotheses, first.change_logits.softmax(-1)[rows, parent].detach(), hypothesis_clearance,
+                    first.weights.detach()[rows, parent],
+                )
+                hyp = hyp + self.hypothesis_state(explicit_state)
+                mode = self.candidate_mode.expand(b, count, -1, -1)
+            else:
+                hyp = torch.cat([first.node_features[:, :, edge[0]], first.node_features[:, :, edge[1]]], -1)
+                hypotheses, hypothesis_clearance = first.mean, first.clearance_mean
+                explicit_state = self._explicit_state(first.mean, first.change_logits.softmax(-1), first.clearance_mean, first.weights)
+                hyp = hyp + self.hypothesis_state(explicit_state)
+            delta, read_bias, reconstruction_error, tokens = self.conditioner(
+                hyp, context, actions, times, valid, None if explicit_state is None else explicit_state[..., :-1]
             )
             if not cfg.condition_history:
                 delta, read_bias = torch.zeros_like(delta), torch.zeros_like(read_bias)
-            final = self.graph(self._read(context, valid, initial_query[:, None] + delta, read_bias), latest_nodes, background, edge)
+            if query is None:
+                query = initial_query[:, None]
+            if cfg.second_pass in ("score", "shared_read"):
+                # Controls O4/O4b: no reread under each hypothesis. The candidates themselves, each
+                # with its component's covariance and relation outputs (clearance std likewise).
+                pick = lambda value: None if value is None else value.detach()[rows, parent]  # noqa: E731
+                logits = torch.zeros_like(first.logits[:, :1]).expand(-1, hypotheses.shape[1])
+                if cfg.second_pass == "shared_read":
+                    shared = self._read(context, valid, first_read).mean(2)  # [B,1,D], no hypothesis input
+                    pair = torch.cat([shared.expand(-1, hypotheses.shape[1], -1), hyp.mean(2)], -1)
+                    logits = self.shared_scorer(pair).squeeze(-1)
+                final = JointBelief(
+                    logits, hypotheses, pick(first.diagonal), pick(first.factor), parent_nodes,
+                    pick(first.change_logits), pick(first.relevance_logits), pick(first.contact_logits),
+                    hypothesis_clearance, pick(first.clearance_std),
+                )
+            elif tokens is None:
+                final = self.graph(self._read(context, valid, query + delta, read_bias), latest_nodes, background, edge, mode)
+            else:
+                final = self.graph(self._read_each(tokens, valid, query + delta, read_bias), latest_nodes, background, edge, mode)
             if cfg.reread_forward_model:
                 # Mode weights move by how well each hypothesis predicts the history it explains
                 # (mean squared residual relative to the evidence tokens' own mean square).
@@ -550,6 +736,8 @@ class RCHPFN(nn.Module):
             reconstruction=visual["reconstruction"],
             evidence_model=self.conditioner.predict_evidence if evidence_targets is not None else None,
             evidence_targets=evidence_targets,
+            hypotheses=hypotheses,
+            hypothesis_clearance=hypothesis_clearance,
         )
         if future_actions is not None:
             if future_actions.shape != (b, cfg.action_dim) or not torch.isfinite(future_actions).all():

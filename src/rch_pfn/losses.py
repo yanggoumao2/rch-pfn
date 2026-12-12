@@ -378,12 +378,30 @@ def evidence_model_loss(output: ModelOutput, targets: TrainingTargets, matches, 
         for e, (left, right) in enumerate(edge.T.tolist()):
             if left in mapping and right in mapping and targets.change_valid[i, mapping[left], mapping[right]]:
                 change[i, e] = F.one_hot(targets.change_times[i, mapping[left], mapping[right]], bins).to(change.dtype)
-    explicit = torch.cat([poses[:, edge[0]], poses[:, edge[1]], change], -1)[:, None]
+    parts = [poses[:, edge[0]], poses[:, edge[1]], change]
+    if cfg.clearance_state:
+        # The true clearance in the explicit-state chart; 0 (the prior centre) when unlabeled.
+        low, high = cfg.clearance_prior_mm
+        column = poses.new_zeros(b)
+        if targets.clearance is not None and targets.clearance_valid is not None:
+            column = torch.where(targets.clearance_valid, (targets.clearance - (low + high) / 2) / ((high - low) / 2), column)
+        parts.append(column[:, None, None].expand(-1, edges, -1))
+    explicit = torch.cat(parts, -1)[:, None]
     predicted = output.evidence_model(explicit, actions, times)[:, 0]
     support = valid[:, None].expand(-1, edges, -1).to(context.dtype)
     error = ((predicted - context).square().mean(-1) * support).sum() / support.sum().clamp_min(1)
     scale = (context.square().mean(-1) * support).sum() / support.sum().clamp_min(1)
     return error / scale.clamp_min(1e-6)
+
+
+def clearance_nll(belief: JointBelief, targets: TrainingTargets) -> tuple[Tensor, Tensor]:
+    """Mixture log score of the radial clearance (mm) on labeled samples (model.clearance_state)."""
+    if belief.clearance_mean is None or targets.clearance is None or targets.clearance_valid is None:
+        return belief.logits.sum() * 0, belief.logits.new_zeros(())
+    valid = targets.clearance_valid
+    component = normal_log_prob(belief.clearance_mean, belief.clearance_std, targets.clearance[:, None].to(belief.clearance_mean.dtype))
+    nll = -mixture_log_prob(belief.logits, component)
+    return (nll * valid).sum() / valid.sum().clamp_min(1), valid.sum()
 
 
 class ResearchLoss(nn.Module):
@@ -428,6 +446,13 @@ class ResearchLoss(nn.Module):
             dims = torch.zeros(cfg.slots, 6, dtype=torch.bool, device=final_state.device)
             dims[1, :2] = True
             hole_offset, _ = state_nll(output.final, targets, matches, cfg, dims)
+        hole_offset_first = final_state * 0
+        if weights.hole_offset_first_weight:
+            dims = torch.zeros(cfg.slots, 6, dtype=torch.bool, device=final_state.device)
+            dims[1, :2] = True
+            hole_offset_first, _ = state_nll(output.first, targets, matches, cfg, dims)
+        clearance, clearance_count = clearance_nll(output.final, targets)
+        first_clearance, _ = clearance_nll(output.first, targets)
         first_loss = first_state + first_change + first_attributes + first_prediction
         total = (
             weights.state_weight * (final_state + final_change + attributes)
@@ -440,6 +465,12 @@ class ResearchLoss(nn.Module):
             + weights.forward_model_weight * evidence_model
             + weights.hole_offset_weight * hole_offset
         )
+        # New terms (team 2026-12-12) are added only when switched on, so a default run sums the
+        # same floating-point terms in the same order as before.
+        if weights.hole_offset_first_weight:
+            total = total + weights.round1_weight * weights.hole_offset_first_weight * hole_offset_first
+        if cfg.clearance_state:
+            total = total + weights.clearance_weight * (clearance + weights.round1_weight * first_clearance)
         terms = {
             "loss": total,
             "state_nll": final_state,
@@ -460,6 +491,10 @@ class ResearchLoss(nn.Module):
         terms.update(
             {"relation_attributes": attributes, "relation_attribute_labels": attribute_count}
         )
+        if weights.hole_offset_first_weight:
+            terms["hole_offset_first_nll"] = hole_offset_first
+        if cfg.clearance_state:
+            terms.update({"clearance_nll": clearance, "round1_clearance_nll": first_clearance, "clearance_labels": clearance_count})
         return total, {
             name: float(value.detach()) if isinstance(value, Tensor) else float(value)
             for name, value in terms.items()
