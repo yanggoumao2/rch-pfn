@@ -28,6 +28,7 @@ from rotor_reference import offsets_uv  # noqa: E402
 
 SEEDS = (0, 1, 2)
 VARIANTS = ("sim_force", "rounds1", "bonly", "lastwin")
+OPTIONAL = ("bonly",)  # withdrawn (Kunyu 2026-12-12): H1 records its comparison as missing, nothing else changes
 QUERY_A, QUERY_C0 = -0.5, 0.0
 ALPHA = 0.05
 
@@ -62,11 +63,13 @@ def test(a: np.ndarray, b: np.ndarray) -> dict:
             "median_diff": float(np.median(d)), "p": p, "direction_positive": bool(d.mean() < 0)}
 
 
-def holm(tests: list[dict]) -> None:
+def holm(tests: list[dict], family: int | None = None) -> None:
+    """Holm step-down; family >= len(tests) keeps a missing test's place (more conservative, never less)."""
+    m = max(len(tests), family or 0)
     order = sorted(range(len(tests)), key=lambda i: tests[i]["p"])
     running = 0.0
     for rank, i in enumerate(order):
-        running = max(running, min(1.0, (len(tests) - rank) * tests[i]["p"]))
+        running = max(running, min(1.0, (m - rank) * tests[i]["p"]))
         tests[i]["p_holm"] = running
 
 
@@ -117,14 +120,19 @@ def analyse(data: dict, references: dict, direction: np.ndarray, rng) -> dict:
         np.linalg.norm(np.subtract(r["true_c_uv_mm"], main[(k, QUERY_C0)]["true_offset_uv_mm"])) for k, r in zip(keys, ref)))
 
     # H1: the two-pass model against the nominal hole, hole B only and the last window, per seed (Holm over 3)
+    # A missing comparison stays in the Holm family size (3), so dropping it never makes the others easier.
     h1 = {}
     for seed in SEEDS:
         main_err = errors("sim_force", seed)
-        tests = [test(main_err, nominal), test(main_err, errors("bonly", seed)), test(main_err, errors("lastwin", seed))]
-        holm(tests)
-        h1[f"s{seed}"] = dict(zip(("nominal", "bonly", "lastwin"), tests))
-    h1["passed"] = all(t["direction_positive"] and t["p_holm"] < ALPHA for s in SEEDS for t in h1[f"s{s}"].values())
-    h1["all_directions_positive"] = all(t["direction_positive"] for s in SEEDS for t in h1[f"s{s}"].values())
+        names = [n for n in ("nominal", "bonly", "lastwin") if n == "nominal" or (n, seed) in data]
+        tests = [test(main_err, nominal if n == "nominal" else errors(n, seed)) for n in names]
+        holm(tests, family=3)
+        h1[f"s{seed}"] = dict(zip(names, tests))
+    done = [t for s in SEEDS for t in h1[f"s{s}"].values()]
+    h1["missing_comparisons"] = [f"{n}-s{s}" for s in SEEDS for n in ("bonly", "lastwin") if n not in h1[f"s{s}"]]
+    h1["passed"] = None if h1["missing_comparisons"] else all(t["direction_positive"] and t["p_holm"] < ALPHA for t in done)
+    h1["passed_on_available"] = all(t["direction_positive"] and t["p_holm"] < ALPHA for t in done)
+    h1["all_directions_positive"] = all(t["direction_positive"] for t in done)
     result["H1"] = h1
 
     # H2: prefix pairs (every test pair, base and extension)
@@ -202,7 +210,8 @@ def analyse(data: dict, references: dict, direction: np.ndarray, rng) -> dict:
         by[f"layer-{row.get('layer')}"].append(i)
     result["by_subset_mean_error_mm"] = {
         name: {"n": len(idx), "nominal": float(nominal[idx].mean()), "two": float(two[:, idx].mean()), "one": float(one[:, idx].mean()),
-               "bonly": float(np.mean([errors("bonly", s)[idx] for s in SEEDS])),
+               **({"bonly": float(np.mean([errors("bonly", s)[idx] for s in SEEDS]))}
+                  if all(("bonly", s) in data for s in SEEDS) else {}),
                "lastwin": float(np.mean([errors("lastwin", s)[idx] for s in SEEDS]))}
         for name, idx in sorted(by.items())}
     return result
@@ -222,10 +231,10 @@ def main() -> None:
     for name, splits in (("test", ("test_system", "test_composition")), ("val", ("val",))):
         data = load(args.runs, splits)
         missing = [f"{v}-s{s}" for v in VARIANTS for s in SEEDS if (v, s) not in data]
-        if missing:
+        if any(not m.startswith(OPTIONAL) for m in missing):
             out[name] = {"missing_runs": missing}
             continue
-        out[name] = analyse(data, reference, direction, rng)
+        out[name] = {"missing_runs": missing, **analyse(data, reference, direction, rng)}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(out, indent=1) + "\n")
     for name in ("test", "val"):
