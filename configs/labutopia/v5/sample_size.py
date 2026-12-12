@@ -41,14 +41,14 @@ DEFF, WILCOXON_ARE, MIN_EFFECT, ALPHA, POWER = 1.9, 0.955, 0.08, 0.01, 0.8
 BASE, CAP, GROUP = 180, 270, 15
 
 
-def read_allowed(runs: Path, rel: str) -> str:
+def read_allowed(runs: Path, rel: str) -> bytes:
     """The only way this script reads a file: rel must be one of ALLOWED, and resolve inside runs."""
     if rel not in ALLOWED:
         raise SystemExit(f"refusing to read {rel}: not an O1/O2 dev evaluation (pre-registered whitelist)")
     path = (runs / rel).resolve()
     if not path.is_relative_to(runs.resolve()) or path != (runs.resolve() / rel):
         raise SystemExit(f"refusing to read {rel}: resolves outside the whitelisted location ({path})")
-    return path.read_text()
+    return path.read_bytes()  # raw bytes: the recorded sha256 equals sha256sum of the file
 
 
 def episode_errors(text: str) -> dict[str, float]:
@@ -99,15 +99,15 @@ def main() -> None:
     started = sorted(p.parent.name for p in args.runs.glob("V5-M*/eval-ooddev"))
     if started:  # directory names only; nothing of M is opened
         raise SystemExit(f"M dev evaluations already exist ({started}): n* must be computed before them; not computed")
-    config_text = args.config.read_text()
-    config = json.loads(config_text)
+    config_bytes = args.config.read_bytes()
+    config = json.loads(config_bytes)
     families = len(config["layouts"][config["layout"]]["ood_families"])
     texts = {rel: read_allowed(args.runs, rel) for rel in ALLOWED}
-    errs = {rel: episode_errors(text) for rel, text in texts.items()}
+    errs = {rel: episode_errors(raw.decode()) for rel, raw in texts.items()}
     o1 = [errs[f"V5-O1-s{s}/{DEV_EVAL}/episodes.jsonl"] for s in SEEDS]
     o2 = [errs[f"V5-O2-s{s}/{DEV_EVAL}/episodes.jsonl"] for s in SEEDS]
-    out = {"read": list(ALLOWED), "inputs_sha256": {rel: hashlib.sha256(t.encode()).hexdigest() for rel, t in texts.items()},
-           "config": str(args.config), "config_sha256": hashlib.sha256(config_text.encode()).hexdigest(),
+    out = {"read": list(ALLOWED), "inputs_sha256": {rel: hashlib.sha256(raw).hexdigest() for rel, raw in texts.items()},
+           "config": str(args.config), "config_sha256": hashlib.sha256(config_bytes).hexdigest(),
            "layout": config["layout"], "layout_sha256": hashlib.sha256(json.dumps(
                config["layouts"][config["layout"]], sort_keys=True).encode()).hexdigest(),
            "out_of_range_families": families, **n_star(o1, o2, families)}

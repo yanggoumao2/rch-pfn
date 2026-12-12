@@ -1,6 +1,7 @@
 """V5 n* script (configs/labutopia/v5/sample_size.py): reads O1/O2 dev evaluations only, never M."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import math
@@ -53,7 +54,7 @@ def test_whitelist_refuses_m_other_splits_and_escapes(tmp_path):
                 "V5-O1-s0/eval-test/episodes.jsonl", "V5-O1-s5/eval-ooddev/episodes.jsonl", "/etc/passwd"):
         with pytest.raises(SystemExit):
             t.read_allowed(tmp_path, rel)
-    assert t.read_allowed(tmp_path, "V5-O1-s0/eval-ooddev/episodes.jsonl").startswith("{")
+    assert t.read_allowed(tmp_path, "V5-O1-s0/eval-ooddev/episodes.jsonl").startswith(b"{")
 
 
 def test_a_symlink_from_a_whitelisted_name_to_m_is_refused(tmp_path):
@@ -88,7 +89,9 @@ def test_the_script_never_opens_an_m_file(tmp_path):
     result = json.loads(out.read_text())
     assert result["read"] == list(_load().ALLOWED) and len(result["inputs_sha256"]) == 10
     assert result["layout"] == json.loads(CONFIG.read_text())["layout"] and result["out_of_range_families"] in (2, 3)
-    assert len(result["layout_sha256"]) == 64 and len(result["config_sha256"]) == 64
+    assert len(result["layout_sha256"]) == 64 and result["config_sha256"] == hashlib.sha256(CONFIG.read_bytes()).hexdigest()
+    rel = "V5-O1-s0/eval-ooddev/episodes.jsonl"  # equals sha256sum of the file (raw bytes)
+    assert result["inputs_sha256"][rel] == hashlib.sha256((runs / rel).read_bytes()).hexdigest()
 
 
 def test_refuses_to_run_once_any_m_dev_evaluation_exists(tmp_path):
