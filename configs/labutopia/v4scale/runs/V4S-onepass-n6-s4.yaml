@@ -1,0 +1,11 @@
+# v4 scaling curve: onepass, 6 training systems, seed index 4 (make_configs.py).
+base: ../../v4/rounds1.yaml
+train:
+  seed: 20261029
+  train_system_ids:
+    - v4-fam-A-g08
+    - v4-fam-A-g10
+    - v4-fam-B-g08
+    - v4-fam-B-g09
+    - v4-fam-C-g06
+    - v4-fam-C-g10

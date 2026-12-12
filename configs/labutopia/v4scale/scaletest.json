@@ -1,0 +1,8 @@
+{
+  "protocol": "v4-scaletest",
+  "seed": 20261213,
+  "stream_block": 1,
+  "splits": ["test-system", "test-composition"],
+  "design": "team design 2026-12-12 (组会纪要 section 6 item 2): a fresh test set for the v4 scaling curve; the v4 test episodes are scored once by the v4 pipeline and never again",
+  "meaning": "the 6 v4 test groups (3 test-system, 3 test-composition) x 15 episodes = 90, drawn with the v4 generator's own sample_block and the v4 manifest's config, only the seed differs (v4: 20261210); episode ids <group>-tNN, pair ids <group>-t<block>-..."
+}

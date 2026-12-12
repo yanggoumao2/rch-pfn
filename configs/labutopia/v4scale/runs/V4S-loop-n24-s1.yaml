@@ -1,0 +1,4 @@
+# v4 scaling curve: loop, 24 training systems, seed index 1 (make_configs.py).
+base: ../loop.yaml
+train:
+  seed: 20261026

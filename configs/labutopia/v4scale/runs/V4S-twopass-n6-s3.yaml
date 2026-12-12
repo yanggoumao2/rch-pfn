@@ -1,0 +1,11 @@
+# v4 scaling curve: twopass, 6 training systems, seed index 3 (make_configs.py).
+base: ../../v4/sim_force.yaml
+train:
+  seed: 20261028
+  train_system_ids:
+    - v4-fam-A-g01
+    - v4-fam-A-g04
+    - v4-fam-B-g01
+    - v4-fam-B-g12
+    - v4-fam-C-g03
+    - v4-fam-C-g08

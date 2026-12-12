@@ -1,0 +1,4 @@
+# v4 scaling curve, arm "loop": same parameters and forward passes as two passes (../v4/sim_force.yaml),
+# the second pass re-applies the same weights without the hypotheses. PLACEHOLDER until the method
+# member delivers the model field; scripts/mainline_v4scale.sh skips this arm while LOOP_READY is absent.
+base: ../v4/sim_force.yaml

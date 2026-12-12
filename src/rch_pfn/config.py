@@ -199,6 +199,9 @@ class TrainConfig:
     # Validation and test splits are never subsampled.
     train_systems: int = 0
     train_runs_per_system: int = 0
+    # Explicit training systems (system ids of the training split); overrides train_systems.
+    # Scale curve (2026-12-12): family-balanced, nested 6 within 12 within 24.
+    train_system_ids: list[str] = field(default_factory=list)
     ema_decay: float = 0.99
     eval_every: int = 200
     save_every: int = 200
@@ -264,6 +267,8 @@ class Config:
                 raise ValueError(f"train.history_after_phase {t.history_after_phase!r} is not a LabUtopia phase")
         if t.train_systems < 0 or t.train_runs_per_system < 0:
             raise ValueError("train.train_systems and train.train_runs_per_system must be >= 0")
+        if t.train_system_ids and t.train_systems:
+            raise ValueError("give train.train_system_ids or train.train_systems, not both")
         if not 0 <= t.camera_dropout < 1:
             raise ValueError("train.camera_dropout must be in [0, 1)")
         if t.camera_dropout and not self.model.vision:

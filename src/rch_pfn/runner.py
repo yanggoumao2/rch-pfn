@@ -170,7 +170,8 @@ def target_chart_extent(dataset, cfg, samples: int = 64) -> float:
 def subsample_training(training, cfg) -> dict | None:
     """Restrict the training records to a seeded subset of systems and runs (train config)."""
     systems_wanted, runs_wanted = cfg.train.train_systems, cfg.train.train_runs_per_system
-    if not systems_wanted and not runs_wanted:
+    ids = list(getattr(cfg.train, "train_system_ids", None) or [])
+    if not systems_wanted and not runs_wanted and not ids:
         return None
     runs: dict[str, dict[str, list]] = {}
     for record in training.records:
@@ -178,7 +179,12 @@ def subsample_training(training, cfg) -> dict | None:
         runs.setdefault(record["system_id"], {}).setdefault(run, []).append(record)
     rng = np.random.default_rng(cfg.train.seed)
     systems = sorted(runs)
-    if systems_wanted:
+    if ids:
+        missing = sorted(set(ids) - set(systems))
+        if missing:
+            raise ValueError(f"train.train_system_ids not in the training split: {missing}")
+        systems = sorted(set(ids))
+    elif systems_wanted:
         if systems_wanted > len(systems):
             raise ValueError(f"train.train_systems={systems_wanted} exceeds the {len(systems)} training systems")
         systems = sorted(rng.choice(systems, systems_wanted, replace=False).tolist())
