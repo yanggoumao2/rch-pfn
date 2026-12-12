@@ -1,0 +1,6 @@
+# Sensitivity analysis (pre-registration section 5, report only, seeds s0-s2): M with the wider prior
+# [0.17, 1.50] mm. The interval sets the prior candidates, the normalization of the clearance column
+# and the clearance head together; nothing else changes.
+base: M.yaml
+model:
+  clearance_prior_mm: [0.17, 1.50]

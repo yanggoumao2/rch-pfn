@@ -780,7 +780,13 @@ class RCHPFN(nn.Module):
                 fused = self.late_fuse(torch.cat([hyp, summary[:, :, None].expand(-1, -1, edges, -1)], -1))
                 final = self.graph(shared + fused, latest_nodes, background, edge, mode)
             elif tokens is None:
-                final = self.graph(self._read(context, valid, query + delta, read_bias), latest_nodes, background, edge, mode)
+                read = self._read(context, valid, query + delta, read_bias)
+                if cfg.second_pass == "recurrent":
+                    # Control O2 (V5): recurrent_loops - 1 further rereads of the same core, each
+                    # continuing from the previous read-out (no hypothesis), to match M's compute.
+                    for _ in range(cfg.recurrent_loops - 1):
+                        read = self._read(context, valid, read, read_bias)
+                final = self.graph(read, latest_nodes, background, edge, mode)
             else:
                 final = self.graph(self._read_each(tokens, valid, query + delta, read_bias), latest_nodes, background, edge, mode)
             if cfg.reread_forward_model:

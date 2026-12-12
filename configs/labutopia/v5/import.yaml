@@ -1,0 +1,3 @@
+# V5 import config (make_configs.py): the common base of every arm (method v5base/common.yaml);
+# the importer reads the data fields only, which no arm changes.
+base: ../v5base/common.yaml

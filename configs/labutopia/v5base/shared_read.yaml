@@ -1,0 +1,6 @@
+# Descriptive control (old O4b, report only): one hypothesis-free shared reread, a scorer of
+# [shared read, candidate] plus change B's fit; the candidates are kept as drawn.
+base: M.yaml
+model:
+  reread_values: false
+  second_pass: shared_read

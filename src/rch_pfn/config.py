@@ -109,6 +109,9 @@ class ModelConfig:
     # hypothesis-free reread loops; 0 = hypothesis_candidates (or modes), the training K, so the
     # reads match change A's per-candidate reads. Fixed by the config, never by a test-time K.
     late_fusion_loops: int = 0
+    # second_pass=recurrent (control O2): total number of rereads in the second pass; 1 = one
+    # reread (the v4 loop arm). V5 sets it so that inference FLOPs match M at the training K.
+    recurrent_loops: int = 1
     # Radial clearance of the hole (reviewer Q-1, 2026-12-12): a hidden scalar of the explicit state,
     # supervised by targets.clearance (mm, never an input). Both passes predict it per mode; drawn
     # candidates vary it with their pose; the forward model and hypothesis embedding read it. Every
@@ -191,6 +194,8 @@ class ModelConfig:
             self.hypothesis_source != "draws" or self.reread_values or not self.reread_forward_model
         ):
             raise ValueError("second_pass=late_fusion needs hypothesis_source=draws, reread_forward_model and no reread_values")
+        if self.recurrent_loops < 1 or (self.recurrent_loops > 1 and self.second_pass != "recurrent"):
+            raise ValueError("recurrent_loops must be >= 1, and > 1 only with second_pass=recurrent")
         if self.late_fusion_loops and self.second_pass != "late_fusion":
             raise ValueError("late_fusion_loops needs second_pass=late_fusion")
         if self.second_pass == "shared_read" and self.hypothesis_source != "draws":

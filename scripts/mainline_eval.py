@@ -14,6 +14,11 @@ query fractions are also summarized per fraction (how beliefs sharpen with more 
   python scripts/mainline_eval.py --checkpoint RUN/best.pt --data DATA --split test_system \
       --groups data/system-groups-v2.1-20261108 --output reports/mainline/E1/<name>
 Writes episodes.jsonl and summary.json (numbers only; interpretation goes in the report).
+
+H-C2b K curve (method, 2026-12-12): --candidates 1,3,5,9,17,33 adds per episode k_err_mm (final hole
+error in mm at each K, mean over --candidate-seed), k_best_err_mm (best single candidate), k_q1_uv
+(first seed), k_mode/k_seeds/k_cap, as in scripts/p_layer_v3/hyp_mech_gate.py, and summary k_curve.
+The default run (no --candidates) is unchanged.
 """
 from __future__ import annotations
 
@@ -79,7 +84,49 @@ def _true_offset_mm(reference: dict) -> list[float]:
     return [x * 1000 for x in offset]
 
 
-def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, device: str) -> tuple[list[dict], dict]:
+def k_settings(cfg, ks: list[int], seeds: list[int], mode: str) -> tuple[str, list[int], int | None]:
+    """How a test-time K is realised (H-C2b; same fields as hyp_mech_gate's k_error rows).
+    candidates: drawn candidates (hypothesis_source=draws), averaged over the candidate seeds;
+    kept-modes: models with learned modes keep the first K (K > modes is evaluated at K = modes,
+    recorded as k_cap); forwards: O5, K stochastic forwards with dropout active, the K final
+    beliefs pooled as an equal-weight mixture (seeds seed the dropout masks)."""
+    if mode == "auto":
+        mode = "candidates" if cfg.model.rounds == 2 and cfg.model.hypothesis_source == "draws" else "kept-modes"
+    if mode == "forwards" and not (cfg.model.dropout > 0 and cfg.model.rounds == 1):
+        raise ValueError("--k-mode forwards (O5) needs a one-pass model trained with model.dropout > 0")
+    if mode == "kept-modes":
+        return mode, [0], cfg.model.modes  # candidate_seed is defined only for drawn candidates
+    return mode, seeds, None
+
+
+def _k_forward(model, evidence, target, mode: str, k: int, seed: int, cap: int | None):
+    """(weights [M], hole means [M,3] of the final belief, candidate hole positions [C,3]) at K,
+    in the model's normalized chart."""
+    if mode == "candidates":
+        output = model(evidence, target.future_actions, candidates=k, candidate_seed=seed)
+        return output.final.weights[0], output.final.mean[0, :, 1, :3], output.hypotheses[0, :, 1, :3]
+    if mode == "kept-modes":
+        output = model(evidence, target.future_actions, candidates=min(k, cap))
+        return output.final.weights[0], output.final.mean[0, :, 1, :3], output.final.mean[0, :, 1, :3]
+    # forwards (O5, one pass): K forwards with dropout active (training mode; the prediction head's
+    # sampling noise, the only other training-mode difference, is kept on its fixed evaluation draw),
+    # pooled as an equal-weight mixture of the K final beliefs.
+    torch.manual_seed(1_000_003 * seed + k)
+    model.train()
+    for module in model.modules():
+        if hasattr(module, "_noise"):
+            module.eval()
+    try:
+        outputs = [model(evidence, target.future_actions) for _ in range(k)]
+    finally:
+        model.eval()
+    weights = torch.cat([o.final.weights[0] for o in outputs]) / k
+    means = torch.cat([o.final.mean[0, :, 1, :3] for o in outputs])
+    return weights, means, means
+
+
+def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, device: str,
+             ks: list[int] | None = None, seeds: list[int] | None = None, k_mode: str = "auto") -> tuple[list[dict], dict]:
     state = load_checkpoint(checkpoint)
     cfg = config_from_dict(state["config"])
     torch.set_num_threads(cfg.train.cpu_threads)
@@ -87,6 +134,9 @@ def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, devi
     model, _ = build_model(cfg, state, run_device)
     model.eval()
     dataset = EpisodeDataset(data, split, cfg)
+    if ks:
+        k_mode, k_seeds, k_cap = k_settings(cfg, ks, seeds or [0], k_mode)
+    scale = scales(cfg.model, run_device)
     specs = {}
     if groups is not None:
         for spec in json.loads((groups / "episodes.json").read_text())["episodes"]:
@@ -125,8 +175,29 @@ def evaluate(checkpoint: Path, data: Path, split: str, groups: Path | None, devi
                 tube = np.asarray(values.pop("tube_position_base_m")) - target.poses[0, 0, :3].cpu().numpy()
                 values["tube_position_error_mm"] = float(np.linalg.norm(tube) * 1000)
                 row[name] = values
+            if ks:
+                # H-C2b: final hole error at each test-time K (mean over the candidate seeds), and the
+                # best single candidate's error; same keys as hyp_mech_gate.py's k_error rows.
+                true = np.asarray(row["true_offset_uv_mm"])
+                row["k_mode"], row["k_seeds"], row["k_cap"] = k_mode, k_seeds, k_cap
+                row["k_q1_uv"], row["k_err_mm"], row["k_best_err_mm"] = {}, {}, {}
+                for k in ks:
+                    errors, best, first_uv = [], [], None
+                    for seed in k_seeds:
+                        weights, means, candidates = _k_forward(model, evidence, target, k_mode, k, seed, k_cap)
+                        position = (weights[:, None] * means).sum(0) * scale[1, :3]
+                        uv = _offset_mm(position.cpu().numpy(), reference)
+                        first_uv = first_uv or uv
+                        errors.append(float(np.linalg.norm(np.subtract(uv, true))))
+                        best.append(min(float(np.linalg.norm(np.subtract(_offset_mm((c * scale[1, :3]).cpu().numpy(), reference), true)))
+                                        for c in candidates))
+                    row["k_q1_uv"][str(k)] = first_uv
+                    row["k_err_mm"][str(k)] = float(np.mean(errors))
+                    row["k_best_err_mm"][str(k)] = float(np.mean(best))
             rows.append(row)
     summary = summarize(rows)
+    if ks:
+        summary["k_curve"] = {"k_mode": k_mode, "k_seeds": k_seeds, "k_cap": k_cap, **k_summary(rows, ks)}
     fractions = sorted({r["query_fraction"] for r in rows})
     if len(fractions) > 1:
         summary["by_query_fraction"] = {f"{f:.2f}": summarize([r for r in rows if r["query_fraction"] == f]) for f in fractions}
@@ -203,6 +274,16 @@ def summarize(rows: list[dict]) -> dict:
     return summary
 
 
+def k_summary(rows: list[dict], ks: list[int]) -> dict:
+    """Mean final hole error and best-candidate error per K, overall and per query fraction."""
+    def block(items):
+        return {"k_err_mm": {str(k): float(np.mean([r["k_err_mm"][str(k)] for r in items])) for k in ks},
+                "k_best_err_mm": {str(k): float(np.mean([r["k_best_err_mm"][str(k)] for r in items])) for k in ks},
+                "episodes": len(items)}
+    fractions = sorted({r["query_fraction"] for r in rows})
+    return {**block(rows), "by_query_fraction": {f"{f:.2f}": block([r for r in rows if r["query_fraction"] == f]) for f in fractions}}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--checkpoint", type=Path, required=True)
@@ -211,8 +292,15 @@ def main() -> None:
     parser.add_argument("--groups", type=Path, help="system-group manifest directory, for layers and pairs")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--candidates", default="", help="test-time K list for the H-C2b curve, e.g. 1,3,5,9,17,33")
+    parser.add_argument("--candidate-seed", default="0,1,2,3,4",
+                        help="candidate (or dropout) seeds averaged at every K; drawn candidates and forwards only")
+    parser.add_argument("--k-mode", default="auto", choices=["auto", "candidates", "kept-modes", "forwards"],
+                        help="auto: drawn candidates for hypothesis_source=draws, else kept modes; forwards = O5")
     args = parser.parse_args()
-    rows, summary = evaluate(args.checkpoint, args.data, args.split, args.groups, args.device)
+    ks = [int(k) for k in args.candidates.split(",") if k]
+    seeds = [int(s) for s in args.candidate_seed.split(",") if s]
+    rows, summary = evaluate(args.checkpoint, args.data, args.split, args.groups, args.device, ks, seeds, args.k_mode)
     summary.update({"checkpoint": str(args.checkpoint), "data": str(args.data), "split": args.split})
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "episodes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))

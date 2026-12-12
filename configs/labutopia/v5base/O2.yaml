@@ -1,0 +1,9 @@
+# O2 "same parameters, same compute, recurrent deepening" (论点2 table, pre-registration section 7): the
+# second pass rereads with the same core weights, continuing from the previous read-out, and is never
+# given a hypothesis (blind learned tokens). recurrent_loops 8 matches M's inference FLOPs at K=9:
+# measured 118.1 vs 115.1 GFLOP per query record (1.026; HP CPU, v4 val shapes, method/flops-v5base.json).
+# Parameters 10,975,355 vs M 11,180,926 (-1.8 %).
+base: common.yaml
+model:
+  second_pass: recurrent
+  recurrent_loops: 8

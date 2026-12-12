@@ -1,0 +1,7 @@
+# O5 "one pass + K test-time forwards, averaged" (论点2 table: dropout sampling or input perturbation):
+# O1 trained with dropout 0.1 (MC dropout); at test time scripts/mainline_eval.py --k-mode forwards
+# runs K forwards with dropout active and pools the K final beliefs as an equal-weight mixture.
+# Same parameters as O1; per forward the FLOPs of O1 (24.8 GFLOP), K forwards = K x 24.8.
+base: O1.yaml
+model:
+  dropout: 0.1

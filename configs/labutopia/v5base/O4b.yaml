@@ -1,0 +1,8 @@
+# O4b "read, then combine" (pre-registration section 7): M with reread_values replaced by
+# second_pass late_fusion. Reads never see a candidate (9 recurrent rereads = M's read budget at
+# K=9); then each candidate embedding plus a 4-number residual summary (holes A and B: mean square
+# and mean of the forward-model residual) is decoded by the same graph decoder. Change B kept.
+base: M.yaml
+model:
+  reread_values: false
+  second_pass: late_fusion

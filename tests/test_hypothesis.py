@@ -278,6 +278,9 @@ def test_v4hyp_configurations_load() -> None:
     assert loaded["draws"].hypothesis_source == "draws" and loaded["draws"].rounds == 2
     assert loaded["recurrent"].second_pass == "recurrent"
     v4 = load_config(REPO_ROOT / "configs" / "labutopia" / "v4" / "sim_force.yaml").model
+    deep = loaded.pop("O3deep")  # V5 O3 smoke: the one-pass model, 66 core layers, nothing else
+    assert {f for f in vars(v4) if getattr(v4, f) != getattr(deep, f)} == {"rounds", "core_layers"}
+    assert (deep.rounds, deep.core_layers) == (1, 66)
     for model in loaded.values():  # only the new switches differ from the v4 main model
         differ = {f for f in vars(v4) if getattr(v4, f) != getattr(model, f)}
         assert differ <= {"hypothesis_source", "hypothesis_candidates", "second_pass", "reread_values", "reread_forward_model"}
@@ -589,3 +592,61 @@ def test_late_fusion_residual_summary_enters_only_after_the_reads() -> None:
     for a, b in zip(reads, [o for o in order if not isinstance(o, str)]):
         torch.testing.assert_close(a, b, rtol=0, atol=0)
     assert not torch.allclose(base, moved)
+
+
+def test_recurrent_loops_add_blind_rereads_and_no_parameters() -> None:
+    """O2 for V5: recurrent_loops rereads of the same core (compute matched to M); 1 is the v4 loop arm
+    bitwise, no parameter is added, and the control stays blind to the first-pass belief."""
+    one = _config(second_pass="recurrent", edge_chunk_size=1024)
+    three = _config(second_pass="recurrent", recurrent_loops=3, edge_chunk_size=1024)
+    torch.manual_seed(0)
+    m1 = RCHPFN(one.model)
+    torch.manual_seed(0)
+    m3 = RCHPFN(three.model)
+    assert sum(p.numel() for p in m1.parameters()) == sum(p.numel() for p in m3.parameters())
+    evidence, targets = evidence_and_targets(one.model, cameras=False)
+    rows1, queries1, _ = _core_budget(m1, evidence, targets)
+    rows3, queries3, _ = _core_budget(m3, evidence, targets)
+    edges = rows1 // 2  # one pass + one reread, each over E context rows
+    assert (rows1, rows3) == (2 * edges, 4 * edges)
+    assert queries3 - queries1 == 2 * (queries1 - edges)  # each extra loop = one more reread
+    with torch.no_grad():
+        default = RCHPFN(_config(second_pass="recurrent", edge_chunk_size=1024).model)
+        default.load_state_dict(m1.state_dict())
+        torch.testing.assert_close(default.eval()(evidence, targets.future_actions).final.mean,
+                                   m1.eval()(evidence, targets.future_actions).final.mean, rtol=0, atol=0)
+        assert not torch.allclose(m1(evidence, targets.future_actions).final.mean,
+                                  m3.eval()(evidence, targets.future_actions).final.mean)
+    plain, scrambled = _final_with_scrambled_first_belief(three)
+    torch.testing.assert_close(plain, scrambled, rtol=0, atol=0)
+    with pytest.raises(ValueError, match="recurrent_loops"):
+        config_from_dict({"model": {"recurrent_loops": 2}})
+
+
+def test_v5_base_arms_differ_from_m_only_where_pre_registered() -> None:
+    """V5 arm base configs (method/v5-base, pre-registration sections 5 and 7): same training for every
+    arm; the prior arms share M's candidates and prior; O1-O3 and O5 get no clearance state."""
+    folder = REPO_ROOT / "configs" / "labutopia" / "v5base"
+    if not folder.exists():
+        pytest.skip("configs/labutopia/v5base not present")
+    arms = {path.stem: load_config(path) for path in sorted(folder.glob("*.yaml")) if path.stem != "common"}
+    assert set(arms) == {"M", "Mwide", "O1", "O2", "O3", "O4", "O4b", "O5", "shared_read", "Bonly"}
+    m = arms["M"]
+    for name, cfg in arms.items():
+        training = {f for f in vars(m.train) if getattr(m.train, f) != getattr(cfg.train, f)}
+        allowed = {"history_after_phase", "history_after_phase_occurrence"} if name == "Bonly" else set()
+        allowed |= {"clearance_weight"} if not cfg.model.clearance_state else set()
+        assert training <= allowed, (name, training)
+    assert (m.model.hypothesis_source, m.model.hypothesis_candidates, m.model.reread_values) == ("draws", 9, True)
+    assert m.model.reread_forward_model and m.model.clearance_state and m.model.clearance_prior_every == 3
+    assert m.model.clearance_prior_mm == [0.17, 0.95] and arms["Mwide"].model.clearance_prior_mm == [0.17, 1.50]
+    model_diff = {name: {f for f in vars(m.model) if getattr(m.model, f) != getattr(cfg.model, f)} for name, cfg in arms.items()}
+    assert model_diff["Mwide"] == {"clearance_prior_mm"}
+    for name, second in (("O4", "score"), ("O4b", "late_fusion"), ("shared_read", "shared_read")):
+        assert model_diff[name] == {"reread_values", "second_pass"} and arms[name].model.second_pass == second
+    for name in ("O1", "O2", "O3", "O5", "Bonly"):  # no prior, no clearance state (section 5)
+        assert not arms[name].model.clearance_state and arms[name].model.hypothesis_source == "modes"
+    assert arms["O2"].model.second_pass == "recurrent" and arms["O2"].model.recurrent_loops == 8
+    assert (arms["O3"].model.rounds, arms["O3"].model.core_layers) == (1, 66)
+    assert (arms["O5"].model.rounds, arms["O5"].model.dropout) == (1, 0.1)
+    assert arms["O1"].model.rounds == 1 and arms["Bonly"].train.history_after_phase_occurrence == 2

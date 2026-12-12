@@ -1,0 +1,17 @@
+# V5 main model M: candidates drawn along the first-pass covariance (K=9), change B (per-candidate
+# forward model, likelihood fit) and change A (per-candidate values: the reread sees the history as
+# residual and expectation under each hypothesis), with the hidden radial clearance as an explicit
+# state on a uniform physical prior [0.17, 0.95] mm (pre-registration section 5): every third candidate
+# (k = 3, 6, ...) takes a prior clearance value. Clearance supervised (train.clearance_weight 1.0,
+# default; labels never enter the input).
+base: common.yaml
+model:
+  hypothesis_source: draws
+  hypothesis_candidates: 9
+  reread_forward_model: true
+  reread_values: true
+  clearance_state: true
+  clearance_prior_mm: [0.17, 0.95]
+  clearance_prior_every: 3
+train:
+  clearance_weight: 1.0

@@ -1,0 +1,4 @@
+# V5-Bonly-s0 (configs/labutopia/v5/make_configs.py): base Bonly.yaml (method), seed index 0.
+base: ../../v5base/Bonly.yaml
+train:
+  seed: 20261212

@@ -1,0 +1,9 @@
+# V5 control B-only (P2, reviewer red line 1 in 论文图表清单.md; lead 2026-12-12): O1 with hole A's history
+# removed. Every evidence frame before the second transfer (A to B; the first is rack to A) is dropped, as in
+# v4 amendment 2. A query before that segment (the one right after hole A, fraction -0.5) keeps only its current
+# frame: the end of hole A's last retreat, tube out of the bore (tests/test_v5_bonly.py). Trained in full
+# (seeds s0-s4) and reported. O1.yaml is the v5 O1 base config (one pass), to be added with the v5 arm configs.
+base: O1.yaml
+train:
+  history_after_phase: transfer
+  history_after_phase_occurrence: 2

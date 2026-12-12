@@ -1,0 +1,7 @@
+# O3 "a deeper single pass" (论点2 table): one pass with more core layers so that inference FLOPs match M
+# at K=9. Measured per core layer +1.49 GFLOP per query record; 66 layers: measured 114.5 vs M 115.1
+# (0.994; HP CPU, v4 val shapes, method/flops-v5base.json). Parameters grow (reported as is, 58,356,859
+# vs M 11.2 M). The lead's draft value core_layers 12 gives only 33.8 GFLOP (0.29 of M).
+base: O1.yaml
+model:
+  core_layers: 66

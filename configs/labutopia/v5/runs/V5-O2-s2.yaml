@@ -1,0 +1,4 @@
+# V5-O2-s2 (configs/labutopia/v5/make_configs.py): base O2.yaml (method), seed index 2.
+base: ../../v5base/O2.yaml
+train:
+  seed: 20261214

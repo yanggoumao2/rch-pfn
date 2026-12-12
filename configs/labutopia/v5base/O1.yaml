@@ -1,0 +1,5 @@
+# O1: one pass, same parameters (rounds 1). No clearance state, prior or clearance supervision
+# (pre-registration section 5: O1-O3 and O5 get clearance information only from the training data).
+base: common.yaml
+model:
+  rounds: 1

@@ -1,0 +1,6 @@
+# O4 "score": M's candidates (same draws, prior, K) and change B's likelihood fit, but no reread: the
+# final belief is the candidates as drawn, weighted by the fit only.
+base: M.yaml
+model:
+  reread_values: false
+  second_pass: score

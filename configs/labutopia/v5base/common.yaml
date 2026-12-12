@@ -1,0 +1,6 @@
+# V5-N1 (method, 2026-12-12): the data, training budget and optimizer shared by every arm. Round-5
+# sim_force training (tracking residual, hole offset score, 15000 steps, batch 8, lr 3e-5) and the v4
+# rotor queries (after hole A -0.5, after touches 1-2 at B -0.375/-0.25, insertion 0-100 %), as in
+# ../v4/sim_force.yaml. Arms differ only in model fields (and Bonly in the evidence window). The data
+# root, train systems (train.train_system_ids / layout) and seed are set per seed config by design.
+base: ../v4/sim_force.yaml
