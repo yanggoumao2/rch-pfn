@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 import make_probe_runner as v3  # same directory
@@ -486,7 +487,7 @@ def rotor_patches(source: str, geometry: str) -> list[tuple[str, str]]:
 
 
 def build(source: str, touches_uv_m: list[list[float]], clear_m: float, touch_m: float,
-          nominal_grasp: list[list[float]], holes: dict[str, float]) -> str:
+          nominal_grasp: list[list[float]], holes: dict[str, float], extra_case_prefixes: tuple[str, ...] = ()) -> str:
     plan = (ROTOR_PLAN.replace("__TOUCHES__", json.dumps(touches_uv_m)).replace("__CLEAR__", repr(clear_m))
             .replace("__TOUCH__", repr(touch_m)).replace("__VISITS__", json.dumps(list(holes))))
     geometry = (ROTOR_GEOMETRY.replace("__CENTRE__", json.dumps(ROTOR_CENTRE_XY)).replace("__HOLES__", json.dumps(holes))
@@ -511,7 +512,8 @@ def build(source: str, touches_uv_m: list[list[float]], clear_m: float, touch_m:
                    "            raise ValueError('rotor_turn_deg must be a finite number within +/-3')\n"
                    "        result['rotor_turn_deg'] = float(turn)\n" + new)
         elif new == "if not case['case_id'].startswith(('sweep-', 'v2-', 'v3-'))":
-            new = "if not case['case_id'].startswith(('sweep-', 'v2-', 'v3-', 'v4-'))"
+            # v5 cases are v5-...: with no extra prefix the output is byte-identical to the v4 runner
+            new = f"if not case['case_id'].startswith({('sweep-', 'v2-', 'v3-', 'v4-') + tuple(extra_case_prefixes)!r})"
         elif old.startswith("if phase in ("):
             new = f"if phase in ({v3.HELD}, {HELD_V4}):"
         elif old.startswith("r['phase'] in ('hold'"):
@@ -551,7 +553,11 @@ def main() -> None:
                         help="visited holes in order, NAME=turn in deg from hole C about the rotor axis")
     parser.add_argument("--nominal-grasp", type=Path, required=True,
                         help="JSON with hand_to_tube (4x4, scripts/p_layer_v3/nominal_grasp.py)")
+    parser.add_argument("--extra-case-prefix", nargs="*", default=[],
+                        help="also accept case ids with these prefixes (v5: v5-); none keeps the v4 runner unchanged")
     args = parser.parse_args()
+    if any(not re.fullmatch(r"v[0-9]+-", p) for p in args.extra_case_prefix):
+        raise SystemExit("a case prefix looks like v5-")
     nominal = json.loads(args.nominal_grasp.read_text())["hand_to_tube"]
     if len(nominal) != 4 or any(len(row) != 4 for row in nominal) or nominal[3] != [0.0, 0.0, 0.0, 1.0]:
         raise SystemExit("nominal grasp must be a homogeneous 4x4 matrix")
@@ -573,7 +579,7 @@ def main() -> None:
         raise SystemExit(f"refusing to overwrite {args.output}")
     touches = [[t[0] / 1000, t[1] / 1000] for t in items]
     args.output.write_text(build(args.source.read_text(encoding="utf-8"), touches, args.clear_mm / 1000,
-                                 args.touch_mm / 1000, nominal, holes), encoding="utf-8")
+                                 args.touch_mm / 1000, nominal, holes, tuple(args.extra_case_prefix)), encoding="utf-8")
 
 
 if __name__ == "__main__":
