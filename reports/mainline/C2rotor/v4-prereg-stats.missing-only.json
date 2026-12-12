@@ -1,0 +1,20 @@
+{
+ "ambiguity_direction_c_uv": [
+  -0.430898530774745,
+  0.9024003857358253
+ ],
+ "test": {
+  "missing_runs": [
+   "bonly-s0",
+   "bonly-s1",
+   "bonly-s2"
+  ]
+ },
+ "val": {
+  "missing_runs": [
+   "bonly-s0",
+   "bonly-s1",
+   "bonly-s2"
+  ]
+ }
+}
