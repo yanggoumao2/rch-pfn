@@ -112,7 +112,9 @@ class ModelConfig:
     # physical prior clearance_prior_mm (also the chart: centre and half width), so candidates reach
     # clearances outside the training range (v5 E/F/G families).
     clearance_state: bool = False
-    clearance_prior_mm: list[float] = field(default_factory=lambda: [0.2, 0.9])
+    # Written before any v5 result (design, V5 pre-registration draft section 5): 0.17 mm jams (v2
+    # measurement), and the v5 liner wall rule caps the clearance below 0.945 mm.
+    clearance_prior_mm: list[float] = field(default_factory=lambda: [0.17, 0.95])
     clearance_prior_every: int = 0
     recorder_policy: str = "deployable"
     # Object bodies in the recorder (robot links are proprioception, not recorder bodies).
