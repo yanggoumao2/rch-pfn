@@ -239,3 +239,54 @@ def test_clearance_hook_shifts_the_model_input(gate):
     clr["value"] = 0.82
     assert torch.allclose(toy._explicit_state(None, None, c, None), torch.full_like(c, 0.82))
     assert torch.equal(c, torch.tensor([[0.3, 0.5]]))  # the caller's tensor is untouched
+
+
+def _manifest(root, split, systems):
+    import json as _json
+
+    root.mkdir(parents=True, exist_ok=True)
+    eps = [{"episode_id": f"e{i:02d}-q000", "split": split, "system_id": s} for i, s in enumerate(systems)]
+    (root / "manifest.json").write_text(_json.dumps({"episodes": eps}))
+    return root
+
+
+def test_nstar_guard_refuses_the_v5_dev_set_before_nstar(gate, tmp_path):
+    """Reviewer ruling 2026-12-13: gate 1 on the V5 out-of-range dev set only after sample-size.json."""
+    log = tmp_path / "logs" / "mainline" / "v5"
+    log.mkdir(parents=True)
+    dev_root = _manifest(tmp_path / "data" / "mainline-v5dev-sim_force", "test_composition", ["v5-fam-F-d01"])
+    renamed = _manifest(tmp_path / "data" / "renamed", "test_composition", ["v5-fam-G-d02", "v5-fam-F-d01"])
+    # refused by the root name, and by a dev group in the split even when the root is renamed
+    assert "before n*" in gate.nstar_guard(dev_root, "test_composition", log)
+    assert "v5-fam-G-d02" in gate.nstar_guard(renamed, "test_composition", log)
+    assert gate.nstar_guard(tmp_path / "data" / "mainline-v5aedev-x", "val", log) is not None  # name alone
+    # allowed once n* exists
+    (log / "sample-size.json").write_text('{"test_episodes": 180}')
+    assert gate.nstar_guard(dev_root, "test_composition", log) is None
+    assert gate.nstar_guard(renamed, "test_composition", log) is None
+
+
+def test_nstar_guard_leaves_other_data_alone(gate, tmp_path):
+    log = tmp_path / "v5log"  # no sample-size.json
+    main_val = _manifest(tmp_path / "data" / "mainline-v5-sim_force", "val", ["v5-fam-A-g01", "v5-fam-B-g02"])
+    smoke = _manifest(tmp_path / "data" / "v5smoke-20261212-210143", "val", ["v5-fam-A-g02"])
+    v4 = _manifest(tmp_path / "data" / "mainline-v4comb-sim_force", "val", ["v4-fam-A-g09"])
+    for root in (main_val, smoke, v4):
+        assert gate.nstar_guard(root, "val", log) is None
+    # a dev group in ANOTHER split of the same root does not block the requested split
+    mixed = _manifest(tmp_path / "data" / "mixed", "val", ["v5-fam-A-g01"])
+    import json as _json
+
+    m = _json.loads((mixed / "manifest.json").read_text())
+    m["episodes"].append({"episode_id": "e01-q000", "split": "test_composition", "system_id": "v5-fam-F-d01"})
+    (mixed / "manifest.json").write_text(_json.dumps(m))
+    assert gate.nstar_guard(mixed, "val", log) is None
+    assert gate.nstar_guard(mixed, "test_composition", log) is not None
+
+
+def test_run_refuses_before_loading_anything(gate, tmp_path):
+    root = _manifest(tmp_path / "data" / "mainline-v5dev-sim_force", "test_composition", ["v5-fam-F-d01"])
+    args = gate.argparse.Namespace(data=str(root), split="test_composition", v5_log=str(tmp_path / "nolog"),
+                                   checkpoint=str(tmp_path / "missing.pt"))
+    with pytest.raises(SystemExit, match="before n\\*"):
+        gate.run(args)

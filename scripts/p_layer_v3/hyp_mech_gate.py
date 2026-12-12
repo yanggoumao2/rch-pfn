@@ -49,6 +49,7 @@ import argparse
 import inspect
 import json
 import math
+import re
 import sys
 import time
 from collections import defaultdict
@@ -83,6 +84,30 @@ CONTROL_SECOND_PASS = "score"  # O4: the same candidates scored by fit, no rerea
 
 
 # ---------------------------------------------------------------- pure analysis (tested) ----
+
+V5_DEV_GROUP = re.compile(r"^v5-fam-[a-z]-d\d+$", re.IGNORECASE)  # out-of-range dev groups (v5dev, v5aedev)
+V5_DEV_ROOT = re.compile(r"v5[a-z]*dev", re.IGNORECASE)               # e.g. data/mainline-v5dev-sim_force
+
+
+def nstar_guard(data: Path, split: str, v5_log: Path) -> str | None:
+    """Reviewer ruling 2026-12-13 (裁定-V5门禁1判定集.md, rule 2): gate 1 on the V5 out-of-range dev set
+    may only run after n* is fixed, i.e. once <v5_log>/sample-size.json exists. The dev set is
+    recognised by the data root's name (v5...dev) or by any record of the requested split that belongs
+    to a dev group (v5-fam-X-dNN). Returns the refusal message, or None when the run may go ahead."""
+    data = Path(data)
+    reason = None
+    if any(V5_DEV_ROOT.search(name) for name in {data.name, data.resolve().name}):
+        reason = f"data root {data.name} is a V5 dev root"
+    manifest = data / "manifest.json"
+    if reason is None and manifest.exists():
+        for e in json.loads(manifest.read_text()).get("episodes", []):
+            if e.get("split") == split and V5_DEV_GROUP.match(str(e.get("system_id", ""))):
+                reason = f"split {split} holds V5 dev group {e['system_id']}"
+                break
+    if reason is None or (Path(v5_log) / "sample-size.json").is_file():
+        return None
+    return f"refusing gate 1 on the V5 dev set before n*: {reason}, and {Path(v5_log) / 'sample-size.json'} does not exist"
+
 
 def follow_coefficient(dq1: np.ndarray, dh: np.ndarray, min_norm: float = 0.05) -> np.ndarray:
     """beta per row of [N,2] q1 moves and hypothesis differences (mm); rows with |dh| < min_norm dropped."""
@@ -469,6 +494,9 @@ def install_hooks(model, edge, hole_scale: float) -> tuple[dict, dict, dict]:
 
 
 def run(args) -> None:  # pragma: no cover - needs a checkpoint and data
+    refusal = nstar_guard(Path(args.data), args.split, Path(args.v5_log))
+    if refusal:
+        raise SystemExit(refusal)
     import dataclasses
 
     import torch
@@ -660,6 +688,7 @@ def main() -> None:
     r.add_argument("--checkpoint", required=True)
     r.add_argument("--data", required=True)
     r.add_argument("--split", default="val")
+    r.add_argument("--v5-log", default="logs/mainline/v5", help="V5 log dir; the dev set needs its sample-size.json (n*)")
     r.add_argument("--out", required=True)
     r.add_argument("--fractions", default="")
     r.add_argument("--limit", type=int, default=0)
