@@ -430,6 +430,41 @@ def draw_hypotheses(
     return parent, poses.reshape(b, count, s, 6), clearance
 
 
+def ab_segment_weights(evidence: EvidenceBatch, length: int) -> Tensor:
+    """[B,2,length] fraction of each pooled segment's valid frames that belong to hole A and to hole
+    B of a rotor episode (transfer to A, A's touches, transfer to B, B's touches, transfer to C):
+    frames from the first transfer up to the second are A's, from the second up to the third B's.
+    Zeros without recorder phases. The last segment (the null-evidence token) is never A or B."""
+    from .data.labutopia import _PHASE_IDS  # deferred: the data package imports the model config
+
+    b = evidence.frame_valid.shape[0]
+    weights = evidence.frame_valid.new_zeros(b, 2, length, dtype=torch.float32)
+    recorder = evidence.recorder
+    if recorder is None or recorder.phase_ids is None:
+        return weights
+    transfer = (recorder.phase_ids == _PHASE_IDS["transfer"]) & recorder.phase_valid & evidence.frame_valid
+    start = transfer & ~F.pad(transfer[:, :-1], (1, 0), value=False)
+    hole = start.long().cumsum(1)  # 1 = A (from the first transfer on), 2 = B, 3 = C
+    segments = evidence.segment_ids.clamp(0, length - 2)
+    counts = torch.zeros(b, length, device=weights.device).scatter_add_(1, segments, evidence.frame_valid.float())
+    for index, value in enumerate((1, 2)):
+        member = ((hole == value) & evidence.frame_valid).float()
+        weights[:, index] = torch.zeros(b, length, device=weights.device).scatter_add_(1, segments, member)
+    return weights / counts[:, None].clamp_min(1)
+
+
+def residual_summary(residual: Tensor, context: Tensor, valid: Tensor, ab: Tensor) -> Tensor:
+    """[B,K,4] per candidate: residual mean square and mean (relative to the evidence tokens' own
+    scale), averaged over edges and over hole A's and hole B's segments ([B,K,E,L,D] residual)."""
+    scale = ((context.detach().square().mean(-1) * valid[:, None]).sum((-1, -2))
+             / (valid.sum(-1) * context.shape[1]).clamp_min(1)).clamp_min(1e-6)  # [B], as change B's fit
+    square = residual.square().mean(-1).mean(2) / scale[:, None, None]  # [B,K,L]
+    mean = residual.mean(-1).mean(2) / scale.sqrt()[:, None, None]
+    w = ab * valid[:, None].float()
+    w = w / w.sum(-1, keepdim=True).clamp_min(1e-6)  # [B,2,L]
+    return torch.cat([square @ w.transpose(1, 2), mean @ w.transpose(1, 2)], -1)  # [B,K,4]
+
+
 def _keep_modes(belief: JointBelief, count: int) -> JointBelief:
     """The first ``count`` modes of a belief (weights renormalized by the softmax)."""
     return JointBelief(*(None if value is None else value[:, :count] for value in vars(belief).values()))
@@ -541,6 +576,10 @@ class RCHPFN(nn.Module):
             # Control O4b: one hypothesis-free reread shared by all candidates, then a scorer of
             # [shared read, candidate] pairs; candidates are kept as drawn.
             self.shared_scorer = mlp(d * 3, d, 1)
+        if cfg.second_pass == "late_fusion":
+            # Change A's values map (conditioner.values) is Linear(2d, d); this one also takes the
+            # 4-number residual summary, so the control has 4*d more parameters than M.
+            self.late_fuse = nn.Linear(d * 2 + 4, d)
 
     def _pool_segments(self, features: Tensor, evidence: EvidenceBatch) -> tuple:
         length = int(evidence.segment_ids[evidence.frame_valid].max()) + 1
@@ -724,6 +763,22 @@ class RCHPFN(nn.Module):
                     pick(first.change_logits), pick(first.relevance_logits), pick(first.contact_logits),
                     hypothesis_clearance, pick(first.clearance_std),
                 )
+            elif cfg.second_pass == "late_fusion":
+                # Control "read, then combine": the reads never see a candidate. A hypothesis-free
+                # recurrent reread (late_fusion_loops loops of the shared core, starting from the
+                # first read) matches the read budget of change A; the candidates enter only
+                # afterwards, through the same graph decoder, so each is decoded (and can be
+                # refined) on its own. Differs from M only in when the hypothesis enters.
+                shared = first_read
+                for _ in range(cfg.late_fusion_loops or cfg.hypothesis_candidates or cfg.modes):
+                    shared = self._read(context, valid, shared)
+                # Fixed residual summary (reviewer F-3): per candidate, the forward model's residual
+                # mean square and mean over hole A's and hole B's segments; computed after the reads
+                # and concatenated, never attended.
+                residual = context[:, None] - self.conditioner.predict_evidence(explicit_state[..., :-1], actions, times)
+                summary = residual_summary(residual, context, valid, ab_segment_weights(evidence, context.shape[2]))
+                fused = self.late_fuse(torch.cat([hyp, summary[:, :, None].expand(-1, -1, edges, -1)], -1))
+                final = self.graph(shared + fused, latest_nodes, background, edge, mode)
             elif tokens is None:
                 final = self.graph(self._read(context, valid, query + delta, read_bias), latest_nodes, background, edge, mode)
             else:

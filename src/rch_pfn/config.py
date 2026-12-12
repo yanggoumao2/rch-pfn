@@ -105,6 +105,10 @@ class ModelConfig:
     # each segment should read; the forward model of reread_forward_model when that is on). Without
     # it every hypothesis reads the same values and only the query and attention bias differ.
     reread_values: bool = False
+    # second_pass=late_fusion (control "read, then combine", reviewer 2026-12-12): number of
+    # hypothesis-free reread loops; 0 = hypothesis_candidates (or modes), the training K, so the
+    # reads match change A's per-candidate reads. Fixed by the config, never by a test-time K.
+    late_fusion_loops: int = 0
     # Radial clearance of the hole (reviewer Q-1, 2026-12-12): a hidden scalar of the explicit state,
     # supervised by targets.clearance (mm, never an input). Both passes predict it per mode; drawn
     # candidates vary it with their pose; the forward model and hypothesis embedding read it. Every
@@ -155,7 +159,7 @@ class ModelConfig:
     def validate(self) -> None:
         for f in fields(self):
             v = getattr(self, f.name)
-            if f.name in ("recorder_dwell_frames", "hypothesis_candidates", "clearance_prior_every"):
+            if f.name in ("recorder_dwell_frames", "hypothesis_candidates", "clearance_prior_every", "late_fusion_loops"):
                 if not isinstance(v, int) or isinstance(v, bool) or v < 0:
                     raise ValueError(f"model.{f.name} must be a non-negative integer")
                 continue
@@ -181,8 +185,14 @@ class ModelConfig:
             raise ValueError("reread_forward_model needs rounds=2")
         if self.hypothesis_source not in ("modes", "draws"):
             raise ValueError("hypothesis_source must be 'modes' or 'draws'")
-        if self.second_pass not in ("hypothesis", "recurrent", "score", "shared_read"):
-            raise ValueError("second_pass must be 'hypothesis', 'recurrent', 'score' or 'shared_read'")
+        if self.second_pass not in ("hypothesis", "recurrent", "score", "shared_read", "late_fusion"):
+            raise ValueError("second_pass must be 'hypothesis', 'recurrent', 'score', 'shared_read' or 'late_fusion'")
+        if self.second_pass == "late_fusion" and (
+            self.hypothesis_source != "draws" or self.reread_values or not self.reread_forward_model
+        ):
+            raise ValueError("second_pass=late_fusion needs hypothesis_source=draws, reread_forward_model and no reread_values")
+        if self.late_fusion_loops and self.second_pass != "late_fusion":
+            raise ValueError("late_fusion_loops needs second_pass=late_fusion")
         if self.second_pass == "shared_read" and self.hypothesis_source != "draws":
             raise ValueError("second_pass=shared_read needs hypothesis_source=draws")
         if len(self.clearance_prior_mm) != 2 or not 0 <= self.clearance_prior_mm[0] < self.clearance_prior_mm[1]:

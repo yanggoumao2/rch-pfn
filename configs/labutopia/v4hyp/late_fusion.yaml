@@ -1,0 +1,10 @@
+# Control O4b "read, then combine" (reviewer, V5 pre-registration v2 point 2 and F-3; replaces
+# shared_read in the second smoke batch): same candidates and change B (per-candidate forward model
+# and likelihood fit) as draws_ab.yaml (the full model M), but the reads never see a candidate: 9
+# hypothesis-free recurrent rereads (the training K: same core work as change A's per-candidate
+# reads), then each candidate, with a 4-number residual summary (holes A and B, mean square and
+# mean), is combined with the shared read and decoded by the same graph decoder. 4*dim more
+# parameters than M (1,024 at dim 256); inference FLOPs at K=9 are 0.99 of M's.
+base: draws_b.yaml
+model:
+  second_pass: late_fusion

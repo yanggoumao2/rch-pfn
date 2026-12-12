@@ -11,7 +11,7 @@ from fixtures import REPO_ROOT, evidence_and_targets, smoke_config
 
 from rch_pfn.config import config_from_dict, load_config
 from rch_pfn.losses import ResearchLoss
-from rch_pfn.model import RCHPFN, draw_hypotheses
+from rch_pfn.model import RCHPFN, ab_segment_weights, draw_hypotheses
 from rch_pfn.schema import JointBelief
 
 
@@ -462,3 +462,130 @@ def test_control_models_accept_a_candidate_count_that_only_keeps_modes(switches)
             assert out.prediction["mixture_logits"].shape[1] == k * cfg.model.predictive_samples
         with pytest.raises(ValueError, match="candidates must be in"):
             model(evidence, candidates=m + 1)
+
+
+def _core_budget(model, evidence, targets, **kwargs) -> tuple[int, int, list[torch.Tensor]]:
+    """Context rows and queries through the shared core in one forward, and every core output."""
+    rows, queries, outputs = [0], [0], []
+
+    def before(_m, args):
+        rows[0] += args[0].shape[0]
+        queries[0] += args[2].shape[0] * args[2].shape[1]
+
+    hooks = [model.core.register_forward_pre_hook(before),
+             model.core.register_forward_hook(lambda _m, _a, out: outputs.append(out.clone()))]
+    with torch.no_grad():
+        model.eval()(evidence, targets.future_actions, **kwargs)
+    for hook in hooks:
+        hook.remove()
+    return rows[0], queries[0], outputs
+
+
+def test_late_fusion_control_reads_blind_then_decodes_each_candidate() -> None:
+    """Control "read, then combine" (reviewer, V5 prereg v2 2): it differs from the full model M
+    (draws + B + A) only in WHEN the hypothesis enters. (1) No read sees a candidate. (2) Reads and
+    parameters equal M's at the training K. (3) Any K is accepted; candidates are decoded, so the
+    final means are refined, not the drawn candidates themselves."""
+    common = {"hypothesis_source": "draws", "reread_forward_model": True, "hypothesis_candidates": 9}
+    full = _config(reread_values=True, **common)
+    late = _config(second_pass="late_fusion", **common)
+    m_model, l_model = RCHPFN(full.model), RCHPFN(late.model)
+    evidence, targets = evidence_and_targets(full.model, cameras=False)
+    m_rows, m_queries, _ = _core_budget(m_model, evidence, targets)
+    l_rows, l_queries, reads = _core_budget(l_model, evidence, targets)
+    # Requirement 1: the control keeps change B (per-candidate forward model and likelihood fit).
+    assert late.model.reread_forward_model and l_model.fit_scale is not None
+    with torch.no_grad():
+        scored = l_model.eval()(evidence, targets.future_actions)
+    assert scored.evidence_model is not None and scored.reconstruction_error.shape[1] == 9
+    # Requirement 3: read budget within +-10 % of M (exactly equal at the training K).
+    assert abs(l_rows / m_rows - 1) <= 0.10 and abs(l_queries / m_queries - 1) <= 0.10
+    assert (l_rows, l_queries) == (m_rows, m_queries)
+    # Parameters: M's values map Linear(2d, d) vs this control's Linear(2d + 4, d) -> 4*d more.
+    m_params = sum(p.numel() for p in m_model.parameters())
+    assert sum(p.numel() for p in l_model.parameters()) - m_params == 4 * full.model.dim
+    # (1) other candidates (another draw, another count) leave every read bitwise unchanged; the
+    # read budget is fixed by the configuration, not by the test-time K.
+    for kwargs in ({"candidate_seed": 1}, {"candidates": 17}, {"candidates": 1}):
+        rows, queries, again = _core_budget(l_model, evidence, targets, **kwargs)
+        assert (rows, queries) == (l_rows, l_queries) and len(again) == len(reads)
+        for a, b in zip(reads, again):
+            torch.testing.assert_close(a, b, rtol=0, atol=0)
+    # (3) K is free and each candidate is decoded by the graph decoder.
+    with torch.no_grad():
+        out = l_model(evidence, targets.future_actions, candidates=17)
+        other = l_model(evidence, targets.future_actions, candidate_seed=1)
+    assert out.final.logits.shape == (1, 17) and out.final.mean.shape[1] == 17
+    assert not torch.allclose(out.final.mean, out.hypotheses)
+    assert not torch.allclose(out.final.mean[:, :9], other.final.mean)  # candidates do matter
+    # It trains, and the candidate map gets a gradient.
+    l_model.train()
+    out = l_model(evidence, targets.future_actions)
+    ResearchLoss(late)(out, evidence, targets)[0].backward()
+    assert l_model.late_fuse.weight.grad.abs().sum() > 0
+
+
+def test_late_fusion_switches_are_validated() -> None:
+    with pytest.raises(ValueError, match="late_fusion needs"):
+        config_from_dict({"model": {"second_pass": "late_fusion"}})
+    with pytest.raises(ValueError, match="late_fusion needs"):
+        config_from_dict({"model": {"second_pass": "late_fusion", "hypothesis_source": "draws", "reread_values": True}})
+    with pytest.raises(ValueError, match="late_fusion needs"):  # requirement 1: change B is on
+        config_from_dict({"model": {"second_pass": "late_fusion", "hypothesis_source": "draws"}})
+    with pytest.raises(ValueError, match="late_fusion_loops needs"):
+        config_from_dict({"model": {"hypothesis_source": "draws", "late_fusion_loops": 3}})
+
+
+
+def test_hole_a_and_b_segments_follow_the_transfers() -> None:
+    from types import SimpleNamespace
+
+    from rch_pfn.data.labutopia import _PHASE_IDS
+
+    t, dwell = _PHASE_IDS["transfer"], _PHASE_IDS["probe_dwell"]
+    # frames: transfer(rack->A) dwell dwell | transfer(A->B) dwell dwell | transfer(B->C) insert
+    phases = torch.tensor([[t, dwell, dwell, t, dwell, dwell, t, _PHASE_IDS["insert"]]])
+    segments = torch.tensor([[0, 0, 1, 2, 2, 3, 4, 4]])
+    evidence = SimpleNamespace(
+        frame_valid=torch.ones(1, 8, dtype=torch.bool), segment_ids=segments,
+        recorder=SimpleNamespace(phase_ids=phases, phase_valid=torch.ones(1, 8, dtype=torch.bool)),
+    )
+    w = ab_segment_weights(evidence, 6)  # 5 segments + the null token
+    assert w[0, 0].tolist() == [1, 1, 0, 0, 0, 0]
+    assert w[0, 1].tolist() == [0, 0, 1, 1, 0, 0]
+    none = SimpleNamespace(frame_valid=evidence.frame_valid, segment_ids=segments, recorder=None)
+    assert not ab_segment_weights(none, 6).any()
+
+
+def test_late_fusion_residual_summary_enters_only_after_the_reads() -> None:
+    """F-3: the 4-number residual summary is concatenated into the candidate embedding after every
+    read; changing it changes the result but none of the reads."""
+    cfg = _config(hypothesis_source="draws", reread_forward_model=True, hypothesis_candidates=5, second_pass="late_fusion")
+    model = RCHPFN(cfg.model).eval()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    order, seen = [], {}
+
+    def fuse_hook(_m, args):
+        order.append("fuse")
+        seen["width"] = args[0].shape[-1]
+        if seen.get("shift"):
+            x = args[0].clone()
+            x[..., -4:] += 1.0
+            return (x,)
+        return None
+
+    hooks = [model.core.register_forward_hook(lambda _m, _a, out: order.append(out.clone())),
+             model.late_fuse.register_forward_pre_hook(fuse_hook)]
+    with torch.no_grad():
+        base = model(evidence, targets.future_actions).final.mean
+        reads = [o for o in order if not isinstance(o, str)]
+        assert order[-1] == "fuse" and all(not isinstance(o, str) for o in order[:-1])  # after all reads
+        assert seen["width"] == 2 * cfg.model.dim + 4
+        order.clear()
+        seen["shift"] = True
+        moved = model(evidence, targets.future_actions).final.mean
+    for hook in hooks:
+        hook.remove()
+    for a, b in zip(reads, [o for o in order if not isinstance(o, str)]):
+        torch.testing.assert_close(a, b, rtol=0, atol=0)
+    assert not torch.allclose(base, moved)
