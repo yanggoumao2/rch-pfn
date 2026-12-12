@@ -4,8 +4,10 @@ base: M.yaml
 model:
   reread_values: false
   second_pass: shared_read
-# Revision 4 (reviewer 审-lead-O4位置监督.md, rule fixed from the loss structure, no error looked at,
-# no value swept): every path that can move positions gets position-loss weight 1.0. Here the final
-# components are the detached candidates, so the only such path is the first pass: round1_weight 1.0.
+# Revision 4 (reviewer 审-lead-O4位置监督.md, corrected: rule fixed from the loss structure, no error
+# looked at, no value swept): every path that can move positions gets the same position loss as M's
+# final pass (joint state 1.0 + hole offset 1.0, train.hole_offset_weight inherited from r5/base.yaml).
+# Here the final components are the detached candidates, so the only such path is the first pass.
 train:
   round1_weight: 1.0
+  hole_offset_first_weight: 1.0

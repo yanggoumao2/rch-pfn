@@ -638,12 +638,18 @@ def test_v5_base_arms_differ_from_m_only_where_pre_registered() -> None:
         allowed |= {"clearance_weight"} if not cfg.model.clearance_state else set()
         # Revision 4 (reviewer, O4 position supervision): arms whose final components are the detached
         # candidates move positions only through the first pass, which then gets weight 1.0.
-        allowed |= {"round1_weight"} if cfg.model.second_pass in ("score", "shared_read") else set()
+        # They get M's final-pass position loss there: joint state 1.0 and hole offset 1.0 (corrected ruling).
+        if cfg.model.second_pass in ("score", "shared_read"):
+            allowed |= {"round1_weight", "hole_offset_first_weight"}
         assert training <= allowed, (name, training)
+    assert m.train.hole_offset_weight == 1.0 and m.train.state_weight == 1.0  # inherited from r5/base.yaml
     for name in ("O4", "shared_read"):
-        assert arms[name].train.round1_weight == 1.0
+        t = arms[name].train
+        assert (t.round1_weight, t.hole_offset_first_weight) == (1.0, 1.0)
+        assert (t.round1_weight * t.state_weight, t.round1_weight * t.hole_offset_first_weight) == (m.train.state_weight, m.train.hole_offset_weight)
     for name in ("M", "Mwide", "O4b", "O1", "O2", "O3", "O5", "Bonly"):
-        assert arms[name].train.round1_weight == m.train.round1_weight == 0.25
+        t = arms[name].train
+        assert (t.round1_weight, t.hole_offset_first_weight, t.hole_offset_weight) == (0.25, 0.0, 1.0)
     assert (m.model.hypothesis_source, m.model.hypothesis_candidates, m.model.reread_values) == ("draws", 9, True)
     assert m.model.reread_forward_model and m.model.clearance_state and m.model.clearance_prior_every == 3
     assert m.model.clearance_prior_mm == [0.17, 0.95] and arms["Mwide"].model.clearance_prior_mm == [0.17, 1.50]
