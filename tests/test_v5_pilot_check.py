@@ -152,3 +152,60 @@ def test_simulation_runs(check):
 def test_slip_clusters(check):
     s = check.slip_clusters([0.3, 1.9, 2.5, 8.0, 15.0, None], 2.0, 8.0)
     assert (s["n"], s["small"], s["middle"], s["large"]) == (5, 2, 1, 2)
+
+
+def _calibration(check, noise, seed=0, groups=12, per_group=4):
+    """A full-layer-like batch of training-family episodes, several per system, plus the pilot."""
+    rng = np.random.default_rng(seed)
+    v4 = _fake_v4(rng)["episodes"]
+    errors = check.hand_errors([dict(t, episode=e["episode"]) for e in v4 for t in e["touches"]])
+    mix = rng.normal(size=(2, 63))
+    clearance = check.PILOT_CLEARANCE_MM
+    knee = {f: c + 0.73 for f, c in clearance.items()}
+    pilot_ids = [(f"v5-fam-{f}-g{j:02d}-s01", r) for f in clearance for j, r in enumerate(("small", "large", "large"))]
+    pilot = check.synthetic_layer(rng, clearance, pilot_ids, 1.2, mix, v4, errors, noise, knee)["episodes"]
+    for e in pilot:  # as in the real pilot: one system per family, its 3 episodes
+        e["system_id"] = f"v5-fam-{e['family']}-d01"
+    full_ids = [(f"v5-fam-{'abcd'[g % 4]}-g{10 + g:02d}-s{i:02d}", "plan") for g in range(groups) for i in range(per_group)]
+    full = check.synthetic_layer(rng, clearance, full_ids, 1.2, mix, v4, errors, noise, knee)["episodes"]
+    for i, e in enumerate(full):
+        e["system_id"] = e["episode"].rsplit("-", 1)[0]  # per_group episodes share one system
+        e["finished_at"] = float(i)
+        e["split"] = "train"
+    return pilot, full
+
+
+def test_selfnoise_recovers_the_reading_noise(check):
+    """Reviewer N-1/N-2: nested lambda, folds by system; the gate separates 0.18 from 0.35."""
+    pilot, full = _calibration(check, 0.18)
+    out = check.selfnoise(pilot + check.select_calibration(full, set(check.SELFNOISE["training_families"]), 48))
+    assert out["episodes"] == 69 and out["systems"] == 7 + 12
+    for hole in "AB":
+        assert out["holes"][hole]["radial_contact_mm"] == pytest.approx(0.18, abs=0.05)
+        assert set(out["holes"][hole]["per_family_radial_contact_mm"]) == set("abcdefg")  # N-4
+    assert out["passed"] is True
+    # Layout train-A-E: F and G are the out-of-range families of N-4, E trains.
+    assert check.SELFNOISE["out_of_range"] == ("f", "g") and "e" in check.SELFNOISE["training_families"]
+    ood = max(out["holes"][h]["per_family_radial_contact_mm"][f]["value"] for h in "AB" for f in "fg")
+    assert out["out_of_range_max_mm"] == pytest.approx(ood)
+    assert out["c5_noise_mm"] == pytest.approx(max(out["pooled_max_mm"], ood))
+    pilot, full = _calibration(check, 0.35, seed=1)
+    assert check.selfnoise(pilot + check.select_calibration(full, {"a", "b", "c", "d"}, 48))["passed"] is False
+
+
+def test_selfnoise_untested_when_small_and_selection_order(check):
+    pilot, full = _calibration(check, 0.18)
+    assert check.selfnoise(pilot)["passed"] is None  # 21 episodes: untested, not passed
+    full[0]["family"] = "e"  # a non-training family is skipped
+    full[1]["error"] = "crash"  # and an errored episode
+    full[2]["finished_at"] = 1e9  # finished last
+    full[3]["split"] = "validation"  # N-5: only the train split calibrates
+    chosen = check.select_calibration(full, {"a", "b", "c", "d"}, 5)
+    assert [e["episode"] for e in chosen] == [full[i]["episode"] for i in (4, 5, 6, 7, 8)]
+    # One physical system, one name: the pilot's v5-fam-A-g01 is the full layer's v5-fam-A-g01.
+    pilot_like = [{"system_id": "v5-fam-A-g01"}, {"system_id": "v5-fam-F-d01"}]
+    assert check.check_system_names(pilot_like, [{"system_id": "v5-fam-a-g01"}]) == ["v5-fam-a-g01"]
+    with pytest.raises(ValueError, match="naming"):
+        check.check_system_names(pilot_like, [{"system_id": "pilot-A-1"}])
+    with pytest.raises(ValueError, match="test/development"):
+        check.select_calibration(full, {"a", "b", "c", "d"}, 5, {full[5]["system_id"]})

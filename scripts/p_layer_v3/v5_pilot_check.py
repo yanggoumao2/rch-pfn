@@ -150,7 +150,9 @@ def extract_run(task: tuple) -> dict:  # pragma: no cover - needs simulator logs
             "insert_phase_slip_mm": base["insert_phase_slip_mm"], "in_hand_change_total_mm": base["in_hand_change_total_mm"],
             # tube tip in the hand frame (z = tube axis), segment means before touch 1 and before the insertion
             "creep_xyz_mm": base["segment_change_xyz_mm"],
-            "gate": gate, "penetration_mm": base["rotor_hole_penetration_mm"], "touches": touches}
+            "gate": gate, "penetration_mm": base["rotor_hole_penetration_mm"], "touches": touches,
+            # completion order for selfnoise --first (the outcome is written when the episode ends)
+            "finished_at": (run / "episode" / "outcome.json").stat().st_mtime}
 
 
 def extract(args) -> None:  # pragma: no cover - needs simulator logs
@@ -692,6 +694,16 @@ def main() -> None:
     q.add_argument("--beta", type=float, default=1.0)
     q.add_argument("--draws", type=int, default=20)
     q.add_argument("--output", type=Path)
+    n = sub.add_parser("selfnoise", help="gate 2 on a v5 reading model fitted on v5 data (reviewer N-1..N-4)")
+    n.add_argument("--pilot", type=Path, nargs="*", default=[], help="pilot touches (all 21 episodes, all families)")
+    n.add_argument("--full", type=Path, nargs="*", default=[], help="touches of the full layer's completed episodes")
+    n.add_argument("--families", default=",".join(SELFNOISE["training_families"]),
+                   help="families taken from --full (the training families of the layout)")
+    n.add_argument("--first", type=int, default=48, help="the first N completed --full episodes of those families")
+    n.add_argument("--forbid", nargs="+", required=True, metavar="DIR[:SPLIT,...]",
+                   help="manifests whose systems may never calibrate (N-5), e.g. "
+                        "data/system-groups-v5-20261213:test-composition,test-system data/system-groups-v5dev-20261213")
+    n.add_argument("--output", type=Path)
     m = sub.add_parser("simulate")
     m.add_argument("v4_touches", type=Path, help="touches.json of the v4 layer (touch errors, slips, creep)")
     m.add_argument("--runs", type=int, default=200)
@@ -701,6 +713,21 @@ def main() -> None:
     args = parser.parse_args()
     if args.cmd == "extract":
         extract(args)
+        return
+    if args.cmd == "selfnoise":
+        load = lambda paths: [e for p in paths for e in json.loads(p.read_text())["episodes"] if "error" not in e]  # noqa: E731
+        pilot = load(args.pilot)
+        forbid = forbidden_systems(args.forbid)
+        if not forbid:
+            raise SystemExit(f"--forbid {args.forbid}: no systems; refusing to run without the N-5 check")
+        calib = select_calibration(load(args.full), set(args.families.split(",")), args.first, forbid)
+        shared = check_system_names(pilot, calib)
+        out = selfnoise(pilot + calib)
+        out["systems_shared_by_pilot_and_calibration"] = shared
+        out["pilot_episodes"], out["calibration_episodes"] = len(pilot), [e["episode"] for e in calib]
+        out["forbidden_systems"] = len(forbid)
+        out["features"] = SELFNOISE_FEATURES
+        _emit(out, args.output)
         return
     if args.cmd == "plancheck":
         _emit(plan_check(args), args.output)
@@ -760,6 +787,135 @@ def plan_check(args) -> dict:
             "hole_offset_norm_mm_p10_p50_p90": np.percentile(off, [10, 50, 90]).tolist(),
             "extrapolated_contact": rates, "relax_out_of_range_to_0.30": relax,
             "rule": f"out-of-range (e/f/g) min < {PLAN_CHECK_RELAX_BELOW} -> out-of-range >= 0.30, training >= 0.40"}
+
+
+# ---------------------------------------------------------------- selfnoise (reviewer N-1..N-4) ----
+# Gate 2 on a v5 reading model fitted on v5 data (审-diagnose-读数噪声自拟合.md), written down
+# 12-12 before any calibration data was seen.
+#   N-1 lambda by nested cross-validation: inside each outer fold, an inner 5-fold (by system) picks
+#       lambda from SELFNOISE["lambdas"]; only outer-fold errors are reported. Chosen over a lambda
+#       fixed on v4 because the v4 reading model is exactly what failed to carry over to v5.
+#   N-2 folds by system_id (one liner instance and geometry): a system never sits in a training
+#       and a validation fold at once. In the pilot every system is one family's 3 episodes.
+#   N-3 features (full set, 92 numbers; see SELFNOISE_FEATURES): none is a function of the true
+#       hole offset except through the contact physics being read.
+#   N-4 the out-of-range families (layout train-A-E, Kunyu 12-12: F and G) reported per family
+#       (out-of-fold, no threshold); the noise for design's c5 is the larger of the pooled value and
+#       the largest out-of-range family value.
+#   N-5 calibration episodes: split == train only, never a system of the test or development groups
+#       (--forbid, required), the first --first completed ones, judged as soon as they exist.
+SELFNOISE = {"lambdas": (0.1, 1.0, 10.0, 100.0), "outer_folds": 5, "inner_folds": 5, "threshold_mm": 0.25,
+             "contact_mm": 1.0, "min_episodes": 45, "min_systems": 10,
+             # Layout train-A-E (修订3): a-e train, F and G out of range. Not the pilot gate's
+             # OUT_OF_RANGE_FAMILIES (e/f/g), which was fixed with the pilot and stays as it was.
+             "training_families": ("a", "b", "c", "d", "e"), "out_of_range": ("f", "g")}
+SELFNOISE_FEATURES = """
+residual_mrad[0:63]  joint tracking residual q - q_target of the 7 arm joints (mrad), mean over each third
+                     of the probe's descend, dwell and retreat phases (3 x 3 x 7), minus its mean in the
+                     30 ms before the descend. Proprioception; q_target is the controller's plan to the
+                     NOMINAL touch point, so the residual carries the offset only through contact forces.
+grip_n[0:27]         sum of both fingers' grasp contact force on the tube (N, world x/y/z), same 9 windows.
+                     The sim_force recorder channel the network itself reads; a contact force, not a pose.
+cmd_mm[0:2]          commanded touch offset relative to the NOMINAL hole: only (+-1.2, 0) and (0, +-1.2) in
+                     v5 (+-0.8 in v4); identical for every episode, so it cannot carry the true offset
+                     (checked 12-12: r - cmd follows -offset, corr u 0.95 / v 0.28 in the pilot).
+target d_mm          tube-tip displacement in the dwell relative to the free position (hole u/v, mm):
+                     the label, never a feature.
+Not used: r_mm, hole_offset_mm, force_n (liner force), entered, family, clearance, system_id."""
+
+
+def _nested_ridge(x: np.ndarray, y: np.ndarray, groups: np.ndarray) -> tuple[np.ndarray, list]:
+    """Out-of-fold predictions with lambda chosen inside every outer fold by an inner group k-fold."""
+    c = SELFNOISE
+    rng = np.random.default_rng(0)
+    ug = np.unique(groups)
+    rng.shuffle(ug)
+    fold = {g: i % c["outer_folds"] for i, g in enumerate(ug)}
+    f = np.array([fold[g] for g in groups])
+    pred, chosen = np.zeros_like(y, dtype=float), []
+    for i in range(c["outer_folds"]):
+        tr, te = f != i, f == i
+        if not te.any() or not tr.any():
+            continue
+        inner = min(c["inner_folds"], len(np.unique(groups[tr])))
+        errs = [np.sqrt(((ridge_cv(x[tr], y[tr], groups[tr], lam, inner) - y[tr]) ** 2).sum(1).mean()) for lam in c["lambdas"]]
+        lam = c["lambdas"][int(np.argmin(errs))]
+        chosen.append(lam)
+        pred[te] = _ridge_fit(x[tr], y[tr], lam)(x[te])
+    return pred, chosen
+
+
+def selfnoise(episodes: list[dict]) -> dict:
+    c = SELFNOISE
+    systems = {e["system_id"].lower() for e in episodes}
+    out = {"episodes": len(episodes), "systems": len(systems), "criteria": dict(c), "holes": {}}
+    if len(episodes) < c["min_episodes"] or len(systems) < c["min_systems"]:
+        out["passed"] = None  # untested = not passed
+        out["reason"] = f"needs >= {c['min_episodes']} episodes and >= {c['min_systems']} systems"
+        return out
+    ood_max = []
+    for hole in "AB":
+        rows = [(e, t) for e in episodes for t in e["touches"] if t["hole"] == hole and t["residual_mrad"]]
+        x = np.array([features(t, False) for _, t in rows], float)
+        y = np.array([t["d_mm"] for _, t in rows], float)
+        r = np.array([t["r_mm"] for _, t in rows], float)
+        fam = np.array([e["family"] for e, _ in rows])
+        pred, lams = _nested_ridge(x, y, np.array([e["system_id"].lower() for e, _ in rows]))
+        entry = _errors(pred, y, r, c["contact_mm"], 0.8)
+        entry["lambdas_chosen"] = lams
+        entry["per_family_radial_contact_mm"] = {}
+        for f in sorted(set(fam)):
+            m = fam == f
+            e = _errors(pred[m], y[m], r[m], c["contact_mm"], 0.8)
+            entry["per_family_radial_contact_mm"][f] = {"value": e["radial_contact_mm"], "contact_touches": e["contact_touches"]}
+            if f in c["out_of_range"] and e["radial_contact_mm"] is not None:
+                ood_max.append(e["radial_contact_mm"])
+        out["holes"][hole] = entry
+    pooled = [out["holes"][h]["radial_contact_mm"] for h in "AB"]
+    out["pooled_max_mm"] = max(pooled)
+    out["out_of_range_max_mm"] = max(ood_max) if ood_max else None
+    out["c5_noise_mm"] = max(pooled + ood_max)  # N-4
+    out["passed"] = bool(all(v <= c["threshold_mm"] for v in pooled))
+    return out
+
+
+def select_calibration(episodes: list[dict], families: set[str], first: int, forbidden_systems: set[str] = frozenset()) -> list[dict]:
+    """The first `first` completed episodes (outcome time) of the given families from the train split
+    only, errors dropped (reviewer N-5: never a test or development system)."""
+    done = [e for e in episodes if "error" not in e and e.get("touches") and e["family"] in families
+            and e.get("split") == "train"]
+    done.sort(key=lambda e: (e.get("finished_at") is None, e.get("finished_at") or 0, e["episode"]))
+    chosen = done[:first] if first else done
+    leaked = sorted({e["system_id"] for e in chosen} & set(forbidden_systems))
+    if leaked:
+        raise ValueError(f"calibration episodes from test/development systems: {leaked}")
+    return chosen
+
+
+SYSTEM_ID_PATTERN = r"v5-fam-[a-g]-[gd]\d\d"
+
+
+def check_system_names(pilot: list[dict], calibration: list[dict]) -> list[str]:
+    """Reviewer (核对 N-1..N-5, item 1): the pilot and the full layer must name systems the same way, so
+    one physical system is one fold group. Both use the generator's group ids (v5-fam-X-gNN train,
+    -dNN development); any other form stops the run. Returns the ids shared by the two."""
+    import re
+
+    bad = sorted({e["system_id"] for e in pilot + calibration if not re.fullmatch(SYSTEM_ID_PATTERN, e["system_id"].lower())})
+    if bad:
+        raise ValueError(f"system ids outside the generator's naming {SYSTEM_ID_PATTERN}: {bad}")
+    return sorted({e["system_id"].lower() for e in pilot} & {e["system_id"].lower() for e in calibration})
+
+
+def forbidden_systems(specs: list[str]) -> set[str]:
+    """system_group_ids of manifest DIR[:SPLIT,...] entries (the test and development groups)."""
+    out = set()
+    for spec in specs:
+        path, _, splits = spec.partition(":")
+        keep = set(splits.split(",")) if splits else None
+        out |= {ep["system_group_id"] for ep in json.loads((Path(path) / "episodes.json").read_text())["episodes"]
+                if keep is None or ep.get("split") in keep}
+    return out
 
 
 def manifest_family(ep: dict) -> str:
