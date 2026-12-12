@@ -185,7 +185,7 @@ def test_selfnoise_recovers_the_reading_noise(check):
         assert set(out["holes"][hole]["per_family_radial_contact_mm"]) == set("abcdefg")  # N-4
     assert out["passed"] is True
     # Layout train-A-E: F and G are the out-of-range families of N-4, E trains.
-    assert check.SELFNOISE["out_of_range"] == ("f", "g") and "e" in check.SELFNOISE["training_families"]
+    assert check.SELFNOISE["out_of_range"] == check.SELFNOISE_OUT_OF_RANGE == ("f", "g") and "e" in check.SELFNOISE["training_families"]
     ood = max(out["holes"][h]["per_family_radial_contact_mm"][f]["value"] for h in "AB" for f in "fg")
     assert out["out_of_range_max_mm"] == pytest.approx(ood)
     assert out["c5_noise_mm"] == pytest.approx(max(out["pooled_max_mm"], ood))

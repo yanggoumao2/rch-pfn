@@ -804,11 +804,14 @@ def plan_check(args) -> dict:
 #       the largest out-of-range family value.
 #   N-5 calibration episodes: split == train only, never a system of the test or development groups
 #       (--forbid, required), the first --first completed ones, judged as soon as they exist.
+# Out-of-range families of the self-fit noise (layout train-A-E, the lead's ruling 12-12): reported per
+# family and in the c5 maximum. E trains and is pooled (and still listed per family).
+SELFNOISE_OUT_OF_RANGE = ("f", "g")
 SELFNOISE = {"lambdas": (0.1, 1.0, 10.0, 100.0), "outer_folds": 5, "inner_folds": 5, "threshold_mm": 0.25,
              "contact_mm": 1.0, "min_episodes": 45, "min_systems": 10,
              # Layout train-A-E (修订3): a-e train, F and G out of range. Not the pilot gate's
              # OUT_OF_RANGE_FAMILIES (e/f/g), which was fixed with the pilot and stays as it was.
-             "training_families": ("a", "b", "c", "d", "e"), "out_of_range": ("f", "g")}
+             "training_families": ("a", "b", "c", "d", "e"), "out_of_range": SELFNOISE_OUT_OF_RANGE}
 SELFNOISE_FEATURES = """
 residual_mrad[0:63]  joint tracking residual q - q_target of the 7 arm joints (mrad), mean over each third
                      of the probe's descend, dwell and retreat phases (3 x 3 x 7), minus its mean in the
