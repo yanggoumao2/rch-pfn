@@ -67,6 +67,13 @@ def test_family_parsing(check):
     assert check.family_of("v4-fam-A-g01") == "a"
     assert check.family_of("v5-fam-D-g12") == "d"
     assert check.family_of("v3-g01") is None
+    # The v5 manifests write family "fam-A": every key must still be the bare letter, or the
+    # out-of-range 1b rule (e/f/g) and the C-D knee step silently never apply.
+    ep = {"family": "fam-G", "system_group_id": "v5-fam-G-d01", "radial_clearance_mm": 0.82,
+          "latent": {"hole_offset_uv_mm": {"A": [0, 0], "B": [0, 0]}}}
+    assert check.manifest_family(ep) == "g" and check.plan_entry(ep, {})["family"] == "g"
+    assert check.manifest_family({"system_group_id": "v5-fam-E-d01"}) == "e"
+    assert set(check.OUT_OF_RANGE_FAMILIES) == {"e", "f", "g"}
 
 
 def test_hinge_fit_recovers_knee(check):

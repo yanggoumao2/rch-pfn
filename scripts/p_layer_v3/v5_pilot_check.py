@@ -74,6 +74,13 @@ CRITERIA = {
 
 # ------------------------------------------------------------------------------- extract (HP) ----
 
+def normalize_family(name: str | None) -> str:
+    """Family key used everywhere here: one lower-case letter, "a".."g". The v5 manifests write
+    family "fam-A" (12-12 plancheck on the real plan); group ids carry "fam-a"."""
+    name = (name or "").lower()
+    return name[4:] if name.startswith("fam-") else name
+
+
 def family_of(system_id: str) -> str | None:
     parts = system_id.lower().split("-")
     return parts[parts.index("fam") + 1] if "fam" in parts[:-1] else None
@@ -137,7 +144,7 @@ def extract_run(task: tuple) -> dict:  # pragma: no cover - needs simulator logs
                         "d_mm": d.tolist(), "force_n": float(tb["liner_force_max_n"].get(hole, 0.0)),
                         "entered": bool(tb["entered"]), "residual_mrad": visible, "grip_n": grip})
     gate = list(base["gate"] or [])
-    return {"episode": case, "system_id": system_id, "family": (family or family_of(system_id) or "").lower(),
+    return {"episode": case, "system_id": system_id, "family": normalize_family(family or family_of(system_id)),
             "radial_clearance_mm": clearance, "split": split,
             "success": base["success"], "inserted": base["inserted"], "held_slip_mm": base["held_slip_mm"],
             "insert_phase_slip_mm": base["insert_phase_slip_mm"], "in_hand_change_total_mm": base["in_hand_change_total_mm"],
@@ -756,7 +763,7 @@ def plan_check(args) -> dict:
 
 
 def manifest_family(ep: dict) -> str:
-    return (ep.get("family") or family_of(ep["system_group_id"]) or "").lower()
+    return normalize_family(ep.get("family") or family_of(ep["system_group_id"]))
 
 
 def plan_entry(ep: dict, clearance: dict[str, float]) -> dict:
