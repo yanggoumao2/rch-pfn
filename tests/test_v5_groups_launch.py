@@ -126,3 +126,9 @@ def test_a_hold_file_keeps_cuda0_free(tmp_path):
     assert subprocess.run(["bash", "-c", probe], capture_output=True, text=True, check=True).stdout.split() == ["free"]
     (root / "logs" / "mainline" / "v5" / "HOLD_CUDA0").write_text("")
     assert subprocess.run(["bash", "-c", probe], capture_output=True, text=True, check=True).stdout.split() == ["held"]
+
+
+def test_imports_yield_to_isaac():
+    text = SCRIPT.read_text()
+    assert "nice -n 19 .venv/bin/rch-pfn import-system-groups" in text and "--workers 4 " in text
+    assert "--workers 8" not in text

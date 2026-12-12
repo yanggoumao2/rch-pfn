@@ -125,8 +125,9 @@ import_layer() {  # name layer groups data
   [[ -f $4/manifest.json ]] && return
   until grep -q "driver done" $2/status.log 2>/dev/null; do sleep $POLL; done
   say "$1 import start"
-  OMP_NUM_THREADS=2 .venv/bin/rch-pfn import-system-groups --groups $3 --runs $2/runs \
-    --config $C/import.yaml --output $4 --workers 8 > $LOG/import-$1.log 2>&1
+  # lowest CPU priority and 4 workers: the dev layer may still be simulating (lead 2026-12-12: Isaac first)
+  OMP_NUM_THREADS=2 nice -n 19 .venv/bin/rch-pfn import-system-groups --groups $3 --runs $2/runs \
+    --config $C/import.yaml --output $4 --workers 4 > $LOG/import-$1.log 2>&1
   say "$1 import exit=$?: $(tail -c 300 $LOG/import-$1.log | tr '\n' ' ')"
   [[ -f $4/manifest.json ]] || { say "$1 import failed: stop"; exit 1; }
 }
