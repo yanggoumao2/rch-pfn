@@ -190,6 +190,10 @@ class TrainConfig:
     # Evidence ablation (C2 v4 "hole B only"): keep only frames from the first one in this recorder
     # phase on, in training and evaluation ("" keeps all; applied before history_frames).
     history_after_phase: str = ""
+    # Which contiguous segment of that phase starts the kept history (1 = the first). C2 v4
+    # amendment 2 (2026-12-12): rotor episodes begin with a rack-to-hole-A transfer, so the
+    # "hole B only" baseline needs the second transfer (A to B); with 1 it kept hole A's touches.
+    history_after_phase_occurrence: int = 1
     # Data scaling (claim C4): train on a seeded subset of the training split, this many systems
     # and this many runs per system (0 keeps all; the query records of a run stay together).
     # Validation and test splits are never subsampled.
@@ -251,6 +255,8 @@ class Config:
             raise ValueError("invalid optimizer configuration")
         if t.history_frames < 0:
             raise ValueError("train.history_frames must be >= 0 (0 keeps the whole history)")
+        if t.history_after_phase_occurrence < 1:
+            raise ValueError("train.history_after_phase_occurrence must be >= 1")
         if t.history_after_phase:
             from .data.labutopia import PHASES  # deferred: the importer imports this module
 

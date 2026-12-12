@@ -208,12 +208,14 @@ def recent_history(sample, frames: int):
     return evidence, target
 
 
-def history_after_phase(sample, phase: str):
-    """Keep the valid evidence frames from the first one in recorder phase ``phase`` on ("" keeps all).
+def history_after_phase(sample, phase: str, occurrence: int = 1):
+    """Keep the valid evidence frames from the start of the ``occurrence``-th contiguous segment of
+    recorder phase ``phase`` on ("" keeps all).
 
-    C2 v4 "hole B only" baseline (reports/mainline/C2rotor/预注册.md): with ``transfer`` every frame of
-    hole A's touches is dropped, as are recorder trace samples before the first kept frame. A query
-    before that phase keeps only its last frame (the current state, no history).
+    C2 v4 "hole B only" baseline (reports/mainline/C2rotor/预注册.md, amendment 2): rotor episodes
+    run transfer (rack to A), hole A's touches, transfer (A to B), hole B's touches, so ``transfer``
+    with occurrence 2 drops every frame of hole A, as are recorder trace samples before the first
+    kept frame. A query before that segment keeps only its last frame (the current state, no history).
     """
     if not phase:
         return sample
@@ -224,8 +226,9 @@ def history_after_phase(sample, phase: str):
     if recorder is None or recorder.phase_ids is None:
         raise ValueError("train.history_after_phase needs recorder phase ids")
     valid = evidence.frame_valid[0].nonzero().flatten()
-    hits = valid[(recorder.phase_ids[0, valid] == _PHASE_IDS[phase]) & recorder.phase_valid[0, valid]]
-    keep = valid[valid >= hits[0]] if len(hits) else valid[-1:]
+    member = ((recorder.phase_ids[0, valid] == _PHASE_IDS[phase]) & recorder.phase_valid[0, valid]).tolist()
+    starts = [valid[i] for i, m in enumerate(member) if m and (i == 0 or not member[i - 1])]
+    keep = valid[valid >= starts[occurrence - 1]] if len(starts) >= occurrence else valid[-1:]
     evidence = evidence.select_time(keep)
     recorder = evidence.recorder
     if recorder.trace_valid is not None:
@@ -236,7 +239,9 @@ def history_after_phase(sample, phase: str):
 
 def evidence_window(sample, cfg):
     """The evidence a model trained with ``cfg`` sees: train.history_after_phase, then train.history_frames."""
-    return recent_history(history_after_phase(sample, cfg.train.history_after_phase), cfg.train.history_frames)
+    t = cfg.train
+    return recent_history(history_after_phase(sample, t.history_after_phase, t.history_after_phase_occurrence),
+                          t.history_frames)
 
 
 def evaluation_sample(dataset, index: int, cfg, cameras: bool = True):

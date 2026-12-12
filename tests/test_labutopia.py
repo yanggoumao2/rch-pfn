@@ -341,6 +341,17 @@ def test_hole_b_only_history_drops_frames_before_the_first_transfer(tmp_path):
     assert evidence_window((moved, target), cfg)[0].frame_valid.shape == (1, 2)
     with pytest.raises(ValueError, match="not a LabUtopia phase"):
         config_from_dict({**config.to_dict(), "train": {**config.to_dict()["train"], "history_after_phase": "nope"}})
+    # rotor episodes: transfer, hole A, transfer, hole B; occurrence 2 keeps only hole B on
+    a, b = frames // 4, frames // 2
+    phase_ids = torch.full_like(evidence.recorder.phase_ids, _PHASE_IDS["probe_dwell"])
+    phase_ids[0, :a] = _PHASE_IDS["transfer"]
+    phase_ids[0, b:b + 2] = _PHASE_IDS["transfer"]
+    rotor = replace(evidence, recorder=replace(evidence.recorder, phase_ids=phase_ids,
+                                               phase_valid=torch.ones_like(evidence.recorder.phase_valid)))
+    assert history_after_phase((rotor, target), "transfer")[0].frame_valid.shape == (1, frames)
+    only_b, _ = history_after_phase((rotor, target), "transfer", 2)
+    assert torch.equal(only_b.timestamps[0], evidence.timestamps[0, b:])
+    assert history_after_phase((rotor, target), "transfer", 3)[0].frame_valid.shape == (1, 1)
 
 
 def test_eval_reads_the_rotor_hole_c_offset_as_truth():

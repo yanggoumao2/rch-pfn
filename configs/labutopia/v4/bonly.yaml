@@ -2,3 +2,5 @@
 base: sim_force.yaml
 train:
   history_after_phase: transfer
+  # amendment 2 (2026-12-12): the second transfer (A to B); the first is rack to A
+  history_after_phase_occurrence: 2

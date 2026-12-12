@@ -73,17 +73,20 @@ cfg_of() {  # run name -> config
   local v=${1#V4-}; v=${v%-s*}; local s=${1##*-s}
   [[ $s == 0 ]] && echo $C/$v.yaml || echo $C/seeds/${v}_s$s.yaml
 }
-if [[ -e $LOG/V4-sim_force-s0.log ]]; then
-  say "wave 1 already launched"
-else
-  i=0; for r in "${W1[@]}"; do launch $(cfg_of $r) $r cuda:$((i % 2)); i=$((i + 1)); done
-  say "wave 1 launched: ${W1[*]}"
-fi
+# a run is launched once: its log marks it (amendment 2 reruns a run by moving its log and directory away)
+launch_wave() {
+  local i=0 started=()
+  for r in "$@"; do
+    [[ -e $LOG/$r.log ]] || { launch $(cfg_of $r) $r cuda:$((i % 2)); started+=($r); }
+    i=$((i + 1))
+  done
+  say "launched: ${started[*]:-none (already running or done)}"
+}
+launch_wave "${W1[@]}"
+# wave 2 waits for wave 1 only when wave 1 is training from scratch (GPU capacity: ~7 runs on two GPUs)
+[[ -e $LOG/V4-bonly-s1.log || -e $LOG/V4-sim_force-s2.log ]] || wait_done "${W1[@]}"
+launch_wave "${W2[@]}"
 wait_done "${W1[@]}"
-if [[ ! -e $LOG/V4-bonly-s1.log ]]; then
-  i=0; for r in "${W2[@]}"; do launch $(cfg_of $r) $r cuda:$((i % 2)); i=$((i + 1)); done
-  say "wave 2 launched: ${W2[*]}"
-fi
 
 wait_done "${W2[@]}"
 for r in "${W1[@]}" "${W2[@]}"; do grep -q "train exit=0" $LOG/$r.log || { say "$r did not train cleanly, stop"; exit 1; }; done
