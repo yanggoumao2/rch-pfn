@@ -422,10 +422,17 @@ def draw_hypotheses(
             if prior.any():
                 low, high = prior_mm
                 ordinal = index[prior] // prior_every - 1
-                values = low + (high - low) * ((_van_der_corput(int(ordinal.max()) + 1, device)[ordinal] + 0.5) % 1.0)
+                # Nested grid 1/2, 1/4, 3/4, 1/8, ... of the range: never an endpoint, never aligned
+                # to a family value, and the prior values of a smaller K are a prefix of a larger K's.
+                values = low + (high - low) * _van_der_corput(int(ordinal.max()) + 2, device)[ordinal + 1]
                 clearance = clearance.clone()
                 clearance[:, prior] = values.to(clearance.dtype)
     return parent, poses.reshape(b, count, s, 6), clearance
+
+
+def _keep_modes(belief: JointBelief, count: int) -> JointBelief:
+    """The first ``count`` modes of a belief (weights renormalized by the softmax)."""
+    return JointBelief(*(None if value is None else value[:, :count] for value in vars(belief).values()))
 
 
 class ActionPredictor(nn.Module):
@@ -661,8 +668,16 @@ class RCHPFN(nn.Module):
         read_bias = reconstruction_error = hypotheses = hypothesis_clearance = None
         evidence_targets = None
         final = first
-        if (candidates is not None or candidate_seed) and (cfg.rounds != 2 or cfg.hypothesis_source != "draws"):
-            raise ValueError("candidates/candidate_seed need model.hypothesis_source=draws (two passes)")
+        draws = cfg.rounds == 2 and cfg.hypothesis_source == "draws"
+        if candidate_seed and not draws:
+            raise ValueError("candidate_seed needs model.hypothesis_source=draws (two passes)")
+        if candidates is not None and not draws:
+            # Models without drawn candidates (one pass, modes, recurrent control): K keeps the
+            # first K learned modes of the final belief, renormalized, after the full computation;
+            # the first pass and every kept mode are exactly the full model's, nothing else enters.
+            # Only 1..modes is defined (K-curve controls, diagnose gate 4).
+            if not 1 <= candidates <= cfg.modes:
+                raise ValueError(f"candidates must be in 1..{cfg.modes} without hypothesis_source=draws")
         if cfg.rounds == 2:
             mode = query = None
             explicit_state = hypothesis_clearance = None
@@ -722,6 +737,12 @@ class RCHPFN(nn.Module):
                 fit = -reconstruction_error.sum((-1, -2)) / count / scale[:, None].clamp_min(1e-6)
                 final = replace(final, logits=final.logits + F.softplus(self.fit_scale) * (fit - fit.mean(-1, keepdim=True)))
                 evidence_targets = (context.detach(), actions, times, valid)
+        if candidates is not None and not draws:
+            final = _keep_modes(final, candidates)
+            hypotheses = None if hypotheses is None else hypotheses[:, :candidates]
+            hypothesis_clearance = None if hypothesis_clearance is None else hypothesis_clearance[:, :candidates]
+            read_bias = None if read_bias is None else read_bias[:, :candidates]
+            reconstruction_error = None if reconstruction_error is None else reconstruction_error[:, :candidates]
         output = ModelOutput(
             first=first,
             final=final,

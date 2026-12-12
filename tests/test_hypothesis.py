@@ -97,8 +97,8 @@ def test_candidate_count_can_change_at_test_time_without_touching_the_first_pass
         torch.testing.assert_close(out.hypotheses[:, :2], outputs[2].hypotheses, rtol=0, atol=0)
     # Candidates are exchangeable: candidate 1 of K=2 decodes as candidate 1 of K=16.
     torch.testing.assert_close(outputs[16].final.mean[:, :2], outputs[2].final.mean, rtol=1e-5, atol=1e-6)
-    with pytest.raises(ValueError, match="candidate_seed need"):
-        RCHPFN(_config().model).eval()(evidence, candidates=4)
+    with pytest.raises(ValueError, match="candidate_seed needs"):
+        RCHPFN(_config().model).eval()(evidence, candidate_seed=1)
 
 
 def test_draws_train_and_keep_the_first_pass_belief_out_of_the_second_pass_gradient() -> None:
@@ -362,6 +362,8 @@ def test_clearance_candidates_vary_with_the_pose_and_reach_the_written_prior() -
     larger = draw_hypotheses(belief, 33, training=False, prior_mm=(0.2, 0.9), prior_every=3)[2]
     torch.testing.assert_close(larger[:, :9], clearance, rtol=0, atol=0)  # nested
     assert larger[0, 3::3].max() - larger[0, 3::3].min() > 0.4  # the prior grid spans the range
+    grid = (larger[0, 3::3] - 0.2) / 0.7
+    assert grid.tolist() == pytest.approx([0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875, 0.0625, 0.5625, 0.3125], abs=1e-5)
 
 
 def test_clearance_state_is_supervised_and_read_by_the_forward_model() -> None:
@@ -438,3 +440,25 @@ def test_first_pass_hole_offset_score_is_off_by_default() -> None:
     loss, metrics_on = ResearchLoss(on)(out, evidence, targets)
     expected = base + on.train.round1_weight * metrics_on["hole_offset_first_nll"]
     assert float(loss.detach()) == pytest.approx(float(expected.detach()), rel=1e-6)
+
+
+@pytest.mark.parametrize("switches", [{}, {"rounds": 1}, {"second_pass": "recurrent"}])
+def test_control_models_accept_a_candidate_count_that_only_keeps_modes(switches) -> None:
+    """K-curve controls (diagnose gate 4): without drawn candidates, K keeps the first K learned
+    modes of the final belief. The first pass and each kept mode are exactly the full model's, so
+    K changes only how many components are averaged, never what any component read."""
+    cfg = _config(**switches)
+    model = RCHPFN(cfg.model).eval()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    m = cfg.model.modes
+    with torch.no_grad():
+        full = model(evidence, targets.future_actions)
+        for k in range(1, m + 1):
+            out = model(evidence, targets.future_actions, candidates=k)
+            assert out.final.logits.shape == (1, k)
+            torch.testing.assert_close(out.first.mean, full.first.mean, rtol=0, atol=0)
+            torch.testing.assert_close(out.final.mean, full.final.mean[:, :k], rtol=0, atol=0)
+            torch.testing.assert_close(out.final.logits, full.final.logits[:, :k], rtol=0, atol=0)
+            assert out.prediction["mixture_logits"].shape[1] == k * cfg.model.predictive_samples
+        with pytest.raises(ValueError, match="candidates must be in"):
+            model(evidence, candidates=m + 1)
