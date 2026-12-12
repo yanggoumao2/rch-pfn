@@ -1,0 +1,7 @@
+# Smoke for the V5 control O3 "a deeper single pass" (v5base/O3.yaml): one pass with 66 core layers,
+# inference FLOPs matched to the full model at K=9 (114.5 vs 115.1 GFLOP per query record, measured);
+# 58,356,859 parameters. Same recipe as every arm (constant lr 3e-5, AdamW, grad clip 1.0, no warmup);
+# the smoke checks step time, memory and that validation error falls like the 6-layer one pass.
+base: ../v4/rounds1.yaml
+model:
+  core_layers: 66
