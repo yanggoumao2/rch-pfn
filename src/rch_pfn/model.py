@@ -247,8 +247,9 @@ class SceneDecoder(nn.Module):
         self.change = nn.Linear(cfg.dim, cfg.time_bins + 2)
         self.relevance = nn.Linear(cfg.dim, 1)
         self.contact = nn.Linear(cfg.dim, 3)
-        if cfg.clearance_state:
-            # Radial clearance of the hole (mm), a hidden scalar of the explicit state (Q-1).
+        if cfg.clearance_state or cfg.clearance_readout_mm:
+            # Radial clearance of the hole (mm), a hidden scalar of the explicit state (Q-1), or a
+            # supervised readout only (model.clearance_readout_mm).
             self.clearance = nn.Linear(cfg.dim, 2)
 
     def forward(self, edge_features: Tensor, latest_nodes: Tensor, background: Tensor, edge_index: Tensor,
@@ -271,7 +272,7 @@ class SceneDecoder(nn.Module):
         factor = self.factor(nodes[:, :, :s]).reshape(b, k, s * 6, cfg.covariance_rank) / math.sqrt(cfg.covariance_rank)
         relation = self.relations(torch.cat([nodes[:, :, edge_index[0]], nodes[:, :, edge_index[1]]], -1))
         clearance_mean = clearance_std = None
-        if cfg.clearance_state:
+        if cfg.clearance_state or cfg.clearance_readout_mm:
             centre, half = clearance_chart(cfg)
             raw = self.clearance(decoded[:, :, n])
             clearance_mean = centre + half * raw[..., 0]
@@ -358,8 +359,8 @@ def _van_der_corput(count: int, device) -> Tensor:
 
 def clearance_chart(cfg: ModelConfig) -> tuple[float, float]:
     """Centre and half width (mm) of the written-down clearance prior; the explicit state carries
-    (clearance - centre) / half width."""
-    low, high = cfg.clearance_prior_mm
+    (clearance - centre) / half width. A readout-only model uses the training range instead."""
+    low, high = cfg.clearance_prior_mm if cfg.clearance_state else cfg.clearance_readout_mm
     return (low + high) / 2, (high - low) / 2
 
 

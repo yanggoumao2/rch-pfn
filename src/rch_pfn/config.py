@@ -123,6 +123,12 @@ class ModelConfig:
     # measurement), and the v5 liner wall rule caps the clearance below 0.945 mm.
     clearance_prior_mm: list[float] = field(default_factory=lambda: [0.17, 0.95])
     clearance_prior_every: int = 0
+    # Prior-free clearance readout (V5 controls O1-O3, O5, Bonly; lead 2026-12-12, pending the
+    # reviewer): [low, high] mm = the TRAINING families' clearance range, used only to normalize a
+    # clearance head (centre, half width) that is supervised like M's (train.clearance_weight) but
+    # feeds nothing: no explicit-state column, no candidates. [] = off. Gives the controls the same
+    # auxiliary clearance supervision as M without the written-down prior.
+    clearance_readout_mm: list[float] = field(default_factory=list)
     recorder_policy: str = "deployable"
     # Object bodies in the recorder (robot links are proprioception, not recorder bodies).
     recorder_body_count: int = 1
@@ -202,6 +208,12 @@ class ModelConfig:
             raise ValueError("second_pass=shared_read needs hypothesis_source=draws")
         if len(self.clearance_prior_mm) != 2 or not 0 <= self.clearance_prior_mm[0] < self.clearance_prior_mm[1]:
             raise ValueError("clearance_prior_mm must be [low, high] with 0 <= low < high")
+        if self.clearance_readout_mm:
+            low_high = self.clearance_readout_mm
+            if len(low_high) != 2 or not 0 <= low_high[0] < low_high[1]:
+                raise ValueError("clearance_readout_mm must be [] or [low, high] with 0 <= low < high")
+            if self.clearance_state or self.hypothesis_source != "modes":
+                raise ValueError("clearance_readout_mm is for models without clearance_state and drawn candidates")
         if self.clearance_prior_every and not (self.clearance_state and self.hypothesis_source == "draws"):
             raise ValueError("clearance_prior_every needs clearance_state and hypothesis_source=draws")
         if self.second_pass == "score" and (self.hypothesis_source != "draws" or not self.reread_forward_model):

@@ -469,7 +469,7 @@ class ResearchLoss(nn.Module):
         # same floating-point terms in the same order as before.
         if weights.hole_offset_first_weight:
             total = total + weights.round1_weight * weights.hole_offset_first_weight * hole_offset_first
-        if cfg.clearance_state:
+        if cfg.clearance_state or cfg.clearance_readout_mm:
             total = total + weights.clearance_weight * (clearance + weights.round1_weight * first_clearance)
         terms = {
             "loss": total,
@@ -493,7 +493,7 @@ class ResearchLoss(nn.Module):
         )
         if weights.hole_offset_first_weight:
             terms["hole_offset_first_nll"] = hole_offset_first
-        if cfg.clearance_state:
+        if cfg.clearance_state or cfg.clearance_readout_mm:
             terms.update({"clearance_nll": clearance, "round1_clearance_nll": first_clearance, "clearance_labels": clearance_count})
         return total, {
             name: float(value.detach()) if isinstance(value, Tensor) else float(value)

@@ -650,3 +650,75 @@ def test_v5_base_arms_differ_from_m_only_where_pre_registered() -> None:
     assert (arms["O3"].model.rounds, arms["O3"].model.core_layers) == (1, 66)
     assert (arms["O5"].model.rounds, arms["O5"].model.dropout) == (1, 0.1)
     assert arms["O1"].model.rounds == 1 and arms["Bonly"].train.history_after_phase_occurrence == 2
+
+
+@pytest.mark.parametrize("switches", [{"rounds": 1}, {"second_pass": "recurrent", "recurrent_loops": 3}, {}])
+def test_clearance_readout_is_supervised_and_feeds_nothing(switches) -> None:
+    """Prior-free clearance readout for the V5 controls (lead 2026-12-12): a clearance head normalized by
+    the training range, supervised like M's, that changes no other output and needs no prior."""
+    off = _config(**switches)
+    on = _config(clearance_readout_mm=[0.245, 0.57], **switches)
+    plain, readout = RCHPFN(off.model).eval(), RCHPFN(on.model).eval()
+    missing = readout.load_state_dict(plain.state_dict(), strict=False)
+    assert set(missing.missing_keys) == {"graph.clearance.weight", "graph.clearance.bias"} and not missing.unexpected_keys
+    evidence, targets = _clearance_targets(on)
+    with torch.no_grad():
+        a, b = plain(evidence, targets.future_actions), readout(evidence, targets.future_actions)
+    for side in ("first", "final"):  # every other output bitwise unchanged
+        for name in ("logits", "mean", "diagonal", "factor", "change_logits", "contact_logits"):
+            torch.testing.assert_close(getattr(getattr(a, side), name), getattr(getattr(b, side), name), rtol=0, atol=0)
+    assert a.final.clearance_mean is None and b.final.clearance_mean.shape == b.final.logits.shape
+    with torch.no_grad():  # the chart is the training range: a zero head reads its centre
+        readout.graph.clearance.weight.zero_()
+        readout.graph.clearance.bias.zero_()
+        centred = readout(evidence, targets.future_actions).final.clearance_mean
+    torch.testing.assert_close(centred, torch.full_like(centred, (0.245 + 0.57) / 2))
+    with torch.no_grad():  # linear chart, no bound (reviewer ③): the readout extrapolates on both sides
+        readout.graph.clearance.bias[0] = 2.0
+        above = readout(evidence, targets.future_actions).final.clearance_mean
+        readout.graph.clearance.bias[0] = -2.0
+        below = readout(evidence, targets.future_actions).final.clearance_mean
+    half = (0.57 - 0.245) / 2
+    torch.testing.assert_close(above, torch.full_like(above, 0.57 + half))  # 0.7325 mm, above the range
+    torch.testing.assert_close(below, torch.full_like(below, 0.245 - half))  # 0.0825 mm, below it
+    readout.train()
+    readout.graph.clearance.reset_parameters()
+    loss, metrics = ResearchLoss(on)(readout(evidence, targets.future_actions), evidence, targets)
+    assert metrics["clearance_labels"] == 1 and metrics["clearance_nll"] != 0
+    loss.backward()
+    assert readout.graph.clearance.weight.grad.abs().sum() > 0
+    assert "clearance_nll" not in ResearchLoss(off)(plain.train()(evidence, targets.future_actions), evidence, targets)[1]
+
+
+def test_clearance_readout_switch_is_validated() -> None:
+    for bad, match in (([0.5, 0.2], "clearance_readout_mm must be"), ([0.2], "clearance_readout_mm must be")):
+        with pytest.raises(ValueError, match=match):
+            config_from_dict({"model": {"clearance_readout_mm": bad}})
+    with pytest.raises(ValueError, match="without clearance_state"):
+        config_from_dict({"model": {"clearance_readout_mm": [0.2, 0.5], "clearance_state": True,
+                                    "hypothesis_source": "draws"}})
+    with pytest.raises(ValueError, match="without clearance_state"):
+        config_from_dict({"model": {"clearance_readout_mm": [0.2, 0.5], "hypothesis_source": "draws"}})
+
+
+def test_o5_dropout_forwards_are_seeded_by_the_candidate_seed() -> None:
+    """O5 evaluation (scripts/mainline_eval.py --k-mode forwards): the dropout masks of the K forwards
+    are fixed by --candidate-seed, so a seed reproduces its result exactly; another seed differs; the
+    model is back in evaluation mode afterwards."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("mainline_eval", REPO_ROOT / "scripts" / "mainline_eval.py")
+    evaluator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(evaluator)
+    cfg = _config(rounds=1, dropout=0.1)
+    model = RCHPFN(cfg.model).eval()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    assert evaluator.k_settings(cfg, [1, 3], [0, 1], "forwards") == ("forwards", [0, 1], None)
+    with torch.no_grad():
+        runs = [evaluator._k_forward(model, evidence, targets, "forwards", 3, seed, None) for seed in (0, 0, 1)]
+    assert not model.training
+    for a, b in zip(runs[0], runs[1]):
+        torch.testing.assert_close(a, b, rtol=0, atol=0)
+    assert runs[0][1].shape[0] == 3 * cfg.model.modes and not torch.allclose(runs[0][1], runs[2][1])
+    with pytest.raises(ValueError, match="dropout"):
+        evaluator.k_settings(_config(rounds=1), [3], [0], "forwards")
