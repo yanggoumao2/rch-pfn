@@ -1,0 +1,5 @@
+# v5 short smoke S1: M + anchored second pass (change 1): component k pose = candidate k + decoded
+# correction. Everything else as v5smoke/M.yaml.
+base: M.yaml
+model:
+  second_pass_anchor: true

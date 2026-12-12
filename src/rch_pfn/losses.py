@@ -203,7 +203,8 @@ def per_candidate_nll(
     (``candidate_assignment``): the component whose candidate is near the truth must be sharp
     there, a component whose candidate is far is barely constrained. So what component k should
     output depends on candidate k, and the second pass has to read it. Requires final component k
-    to be decoded from candidate k (hypothesis_source=draws; second_pass hypothesis/late_fusion)."""
+    to be decoded from candidate k (hypothesis_source=draws; second_pass hypothesis/late_fusion); on
+    score/shared_read the components are the detached candidates and the term is a constant."""
     if hypotheses is None or hypotheses.shape[:2] != belief.mean.shape[:2]:
         raise ValueError("per-candidate supervision needs one drawn candidate per final component")
     values, valid = aligned_pose_targets(targets, matches, cfg)

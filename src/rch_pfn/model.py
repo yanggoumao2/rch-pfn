@@ -790,6 +790,9 @@ class RCHPFN(nn.Module):
                 final = self.graph(read, latest_nodes, background, edge, mode)
             else:
                 final = self.graph(self._read_each(tokens, valid, query + delta, read_bias), latest_nodes, background, edge, mode)
+            if cfg.second_pass_anchor:
+                # Change 1 (anchored): the decoder's pose output is a correction to candidate k.
+                final = replace(final, mean=hypotheses + final.mean)
             if cfg.reread_forward_model:
                 # Mode weights move by how well each hypothesis predicts the history it explains
                 # (mean squared residual relative to the evidence tokens' own mean square).

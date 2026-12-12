@@ -112,6 +112,12 @@ class ModelConfig:
     # second_pass=recurrent (control O2): total number of rereads in the second pass; 1 = one
     # reread (the v4 loop arm). V5 sets it so that inference FLOPs match M at the training K.
     recurrent_loops: int = 1
+    # Anchored second pass (method 2026-12-12, 方案-第二遍不跟随候选.md change 1; reviewer: O4b gets
+    # the same decoding): final component k's pose = drawn candidate k (detached) + the graph
+    # decoder's output read as a correction. Following the candidate is then the default and the
+    # reread shows as how much the correction pulls a candidate back (gate 1: beta < 1 and falling
+    # with evidence). Poses only; clearance, covariance and weights are decoded as before.
+    second_pass_anchor: bool = False
     # Radial clearance of the hole (reviewer Q-1, 2026-12-12): a hidden scalar of the explicit state,
     # supervised by targets.clearance (mm, never an input). Both passes predict it per mode; drawn
     # candidates vary it with their pose; the forward model and hypothesis embedding read it. Every
@@ -204,6 +210,10 @@ class ModelConfig:
             raise ValueError("recurrent_loops must be >= 1, and > 1 only with second_pass=recurrent")
         if self.late_fusion_loops and self.second_pass != "late_fusion":
             raise ValueError("late_fusion_loops needs second_pass=late_fusion")
+        if self.second_pass_anchor and not (
+            self.rounds == 2 and self.hypothesis_source == "draws" and self.second_pass in ("hypothesis", "late_fusion")
+        ):
+            raise ValueError("second_pass_anchor needs rounds=2, hypothesis_source=draws and second_pass hypothesis or late_fusion")
         if self.second_pass == "shared_read" and self.hypothesis_source != "draws":
             raise ValueError("second_pass=shared_read needs hypothesis_source=draws")
         if len(self.clearance_prior_mm) != 2 or not 0 <= self.clearance_prior_mm[0] < self.clearance_prior_mm[1]:
@@ -374,12 +384,12 @@ class Config:
             raise ValueError("loss weights and weight decay must be nonnegative")
         if t.per_candidate_weight < 0 or not t.per_candidate_temperature > 0:
             raise ValueError("train.per_candidate_weight must be >= 0 and per_candidate_temperature > 0")
-        if t.per_candidate_weight and not (
-            self.model.rounds == 2 and self.model.hypothesis_source == "draws"
-            and self.model.second_pass in ("hypothesis", "late_fusion")
-        ):
-            raise ValueError("train.per_candidate_weight needs drawn candidates decoded one per final component "
-                             "(rounds=2, hypothesis_source=draws, second_pass hypothesis or late_fusion)")
+        if t.per_candidate_weight and not (self.model.rounds == 2 and self.model.hypothesis_source == "draws"):
+            # Every arm with one final component per drawn candidate shares the switch (reviewer
+            # 2026-12-12). For score/shared_read the components ARE the detached candidates and
+            # the term has no gradient (a constant); O1-O3, O5 have no candidates.
+            raise ValueError("train.per_candidate_weight needs drawn candidates, one per final component "
+                             "(rounds=2, hypothesis_source=draws)")
         if not 1 <= p.min_objects <= p.max_objects <= self.model.slots:
             raise ValueError("prior object count must fit the slot budget")
         if not 2 <= p.frames <= self.model.max_frames or p.systems < 3:

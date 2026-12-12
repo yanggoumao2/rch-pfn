@@ -1,0 +1,6 @@
+# v5 short smoke S2: M + per-candidate supervision (change 2), the only values tried: weight 1.0,
+# temperature 0.5 (selection rule, method/改法2-选择规则.md). Everything else as v5smoke/M.yaml.
+base: M.yaml
+train:
+  per_candidate_weight: 1.0
+  per_candidate_temperature: 0.5

@@ -636,7 +636,14 @@ def test_v5_base_arms_differ_from_m_only_where_pre_registered() -> None:
         training = {f for f in vars(m.train) if getattr(m.train, f) != getattr(cfg.train, f)}
         allowed = {"history_after_phase", "history_after_phase_occurrence"} if name == "Bonly" else set()
         allowed |= {"clearance_weight"} if not cfg.model.clearance_state else set()
+        # Revision 4 (reviewer, O4 position supervision): arms whose final components are the detached
+        # candidates move positions only through the first pass, which then gets weight 1.0.
+        allowed |= {"round1_weight"} if cfg.model.second_pass in ("score", "shared_read") else set()
         assert training <= allowed, (name, training)
+    for name in ("O4", "shared_read"):
+        assert arms[name].train.round1_weight == 1.0
+    for name in ("M", "Mwide", "O4b", "O1", "O2", "O3", "O5", "Bonly"):
+        assert arms[name].train.round1_weight == m.train.round1_weight == 0.25
     assert (m.model.hypothesis_source, m.model.hypothesis_candidates, m.model.reread_values) == ("draws", 9, True)
     assert m.model.reread_forward_model and m.model.clearance_state and m.model.clearance_prior_every == 3
     assert m.model.clearance_prior_mm == [0.17, 0.95] and arms["Mwide"].model.clearance_prior_mm == [0.17, 1.50]
@@ -801,9 +808,87 @@ def test_per_candidate_supervision_needs_one_decoded_candidate_per_component() -
 
     on(_draws_ab()).validate()
     on(_config(hypothesis_source="draws", reread_forward_model=True, second_pass="late_fusion")).validate()
-    for bad in (_config(), _config(hypothesis_source="draws", reread_forward_model=True, second_pass="score"),
-                _config(second_pass="recurrent")):
+    for bad in (_config(), _config(second_pass="recurrent")):
         with pytest.raises(ValueError, match="per_candidate_weight needs"):
             on(bad).validate()
     with pytest.raises(ValueError, match="per_candidate_temperature"):
         on(_draws_ab(), per_candidate_temperature=0.0).validate()
+
+
+@pytest.mark.parametrize("switches", [
+    dict(hypothesis_source="draws", reread_forward_model=True, reread_values=True, hypothesis_candidates=5),
+    dict(hypothesis_source="draws", reread_forward_model=True, second_pass="late_fusion", hypothesis_candidates=5),
+])
+def test_anchored_second_pass_adds_the_decoder_output_to_each_candidate(switches) -> None:
+    """method 2026-12-12 change 1 (M and, reviewer, O4b with the same decoding): with the same weights,
+    the anchored model's component k pose is exactly candidate k + the plain model's decoded pose;
+    weights, covariances and everything else are unchanged, no parameter is added, default off."""
+    plain_cfg = _config(**switches)
+    assert plain_cfg.model.second_pass_anchor is False
+    anchor_cfg = _config(second_pass_anchor=True, **switches)
+    anchor_cfg.validate()
+    torch.manual_seed(0)
+    plain = RCHPFN(plain_cfg.model).eval()
+    anchored = RCHPFN(anchor_cfg.model).eval()
+    anchored.load_state_dict(plain.state_dict())  # strict: the same parameters
+    evidence, targets = evidence_and_targets(plain_cfg.model, cameras=False)
+    for seed, k in ((0, None), (2, 9)):
+        a = plain(evidence, targets.future_actions, candidates=k, candidate_seed=seed)
+        b = anchored(evidence, targets.future_actions, candidates=k, candidate_seed=seed)
+        torch.testing.assert_close(b.final.mean, a.hypotheses + a.final.mean, rtol=0, atol=0)
+        torch.testing.assert_close(b.hypotheses, a.hypotheses, rtol=0, atol=0)
+        for name in ("logits", "diagonal", "factor"):
+            torch.testing.assert_close(getattr(b.final, name), getattr(a.final, name), rtol=0, atol=0)
+        torch.testing.assert_close(b.first.mean, a.first.mean, rtol=0, atol=0)
+    # training: the candidate is detached, the correction carries the gradient
+    anchored.train()
+    out = anchored(evidence, targets.future_actions)
+    loss, _ = ResearchLoss(anchor_cfg)(out, evidence, targets)
+    loss.backward()
+    assert torch.isfinite(loss) and not out.hypotheses.requires_grad
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in anchored.graph.parameters())
+
+
+def test_anchored_second_pass_needs_drawn_candidates_decoded_per_component() -> None:
+    for bad in (dict(), dict(second_pass="recurrent"), dict(hypothesis_source="draws", hypothesis_candidates=5, rounds=1),
+                dict(hypothesis_source="draws", reread_forward_model=True, second_pass="score")):
+        with pytest.raises(ValueError, match="second_pass_anchor needs"):
+            _config(second_pass_anchor=True, **bad).validate()
+
+
+def test_per_candidate_switch_is_shared_by_every_arm_with_drawn_candidates() -> None:
+    """Reviewer 2026-12-12: M, Mwide, O4b, shared_read, O4 share the switch; on O4/shared_read the
+    components are the detached candidates, so the term is a constant without any gradient."""
+    for second_pass in ("score", "shared_read"):
+        cfg = _config(hypothesis_source="draws", reread_forward_model=True, second_pass=second_pass, hypothesis_candidates=5)
+        on = replace(cfg, train=replace(cfg.train, per_candidate_weight=1.0))
+        on.validate()
+        model = RCHPFN(cfg.model).train()
+        evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+        out = model(evidence, targets.future_actions)
+        base, _ = ResearchLoss(cfg)(out, evidence, targets)
+        loss, metrics = ResearchLoss(on)(out, evidence, targets)
+        grads = [torch.autograd.grad(x, list(model.parameters()), retain_graph=True, allow_unused=True) for x in (base, loss)]
+        for g0, g1 in zip(*grads):
+            assert (g0 is None) == (g1 is None)
+            if g0 is not None:
+                torch.testing.assert_close(g0, g1, rtol=1e-5, atol=1e-7)
+        assert "per_candidate_nll" in metrics
+
+
+@pytest.mark.parametrize("second_pass,moves", [("score", False), ("shared_read", False), ("late_fusion", True), ("hypothesis", True)])
+def test_which_arms_move_positions_in_the_final_pass(second_pass, moves) -> None:
+    """Revision 4 rule (reviewer): the final pass of O4 (score) and shared_read cannot move a position
+    (their final poses are the detached candidates), so their first pass carries the position loss
+    at weight 1.0; O4b (late_fusion) and M (hypothesis) decode positions through the graph decoder.
+    O5 has one pass, whose final IS its first (weight 1.0 already)."""
+    switches = dict(hypothesis_source="draws", reread_forward_model=True, second_pass=second_pass, hypothesis_candidates=5)
+    if second_pass == "hypothesis":
+        switches["reread_values"] = True
+    cfg = _config(**switches)
+    model = RCHPFN(cfg.model).train()
+    evidence, targets = evidence_and_targets(cfg.model, cameras=False)
+    out = model(evidence, targets.future_actions)
+    assert out.final.mean.requires_grad is moves
+    grads = torch.autograd.grad(out.final.mean.sum(), list(model.parameters()), allow_unused=True) if moves else []
+    assert not moves or any(g is not None and g.abs().sum() > 0 for g in grads)

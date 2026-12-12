@@ -1,0 +1,11 @@
+# v5 short smoke S0 (method 2026-12-12; selection rule team-20261212/method/改法2-选择规则.md, written
+# before any smoke result): the V5 main model M unchanged, 3000 steps, seed 0. Not a V5 run: run name
+# must not start with "V5-" and the run goes to runs/v5smoke/, never runs/mainline/ (reviewer).
+# Data: --data data/v5smoke-<design> (PLACEHOLDER, given by design): a partial import of finished v5
+# TRAIN episodes only, in its own directory (never data/mainline-v5-sim_force); its "val" split is
+# design's internal hold-out by system group cut from the training episodes. No v5 val/dev/test
+# episode is ever used. Constant learning rate (no schedule), so 3000 steps is a prefix of 15000.
+base: ../v5base/M.yaml
+train:
+  seed: 20261212
+  steps: 3000
