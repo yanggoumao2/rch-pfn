@@ -16,12 +16,14 @@
 #   - out-of-range dev set (eval-ooddev): every run except the V5-M* runs at once; V5-M* only after
 #     $LOG/sample-size.json exists. That file is written by configs/labutopia/v5/sample_size.py from
 #     V5-O1/O2 s0-s4 eval-ooddev alone, once all ten exist, and never rewritten;
-#   - test splits (eval-test-inrange, eval-test-ood): only once $LOG/UNBLIND_TEST exists (the lead creates it
+#   - test splits (eval-test-inrange, eval-test-ood; eval-test-ood-k for the K curve): only once $LOG/UNBLIND_TEST exists (the lead creates it
 #     when every registered run has trained or is listed in $LOG/REGISTERED_MISSING), the
 #     pre-registration on the workstation has the registered sha256, and, if n* asked for more than
 #     180 out-of-range episodes, $LOG/ADDED_GROUPS_DONE exists (added groups simulated and imported).
-# Not in this script yet: the K curve (H-C2b; needs a candidate-count option in the evaluator), the added-
-# group scoring and the statistics table (written when those parts are settled).
+# K curve (H-C2b): V5-M, V5-O4b, V5-O4 and V5-O5 runs also get eval-test-ood-k on the out-of-range test split,
+# scripts/mainline_eval.py --candidates 1,3,5,9,17,33 --candidate-seed 0,1,2,3,4; --k-mode forwards for O5 (K
+# dropout forwards, seeded by the candidate seed), auto (drawn candidates) for the others. Statistics:
+# scripts/v5_stats.py, reading only. Not in this script: the added-group scoring (only if n* > 180).
 # Re-runnable as scripts/mainline_v4scale.sh: a run is launched once (its log marks it), a stale run is
 # reported and never relaunched, evaluations with a summary.json are skipped.
 set -uo pipefail
@@ -50,12 +52,12 @@ m_run() { [[ $1 == V5-M* ]]; }
 layout_field() { sed -n "s/^$1 //p" $LOG/LAYOUT 2>/dev/null; }   # LAYOUT lines: "<key> <value>"
 GM=$(layout_field main); GD=$(layout_field dev); CFG=$(layout_field config)
 
-evaluate() {  # run split data groups tag
+evaluate() {  # run split data groups tag [extra evaluator options]
   local run=$RUNS/$1 out=$RUNS/$1/eval-$5
   [[ -f $out/summary.json ]] && return
   pgrep -f "mainline_eval.py --checkpoint $run/best.pt .*--output $out\$" > /dev/null && return
   OMP_NUM_THREADS=2 nice -n 5 .venv/bin/python scripts/mainline_eval.py --checkpoint $run/best.pt --data $3 --split $2 \
-    --groups $4 --output $out > $LOG/eval-$1-$5.log 2>&1
+    --groups $4 "${@:6}" --output $out > $LOG/eval-$1-$5.log 2>&1
   echo "$(date -Is) eval $1 $5 exit=$?"
 }
 nstar_done() { [[ -f $LOG/sample-size.json ]]; }
@@ -77,9 +79,19 @@ prereg_ok() { [[ -f $PRE ]] && [[ $(sha256sum $PRE | cut -d' ' -f1) == "$PREREG_
 unblinded() {
   [[ -f $LOG/UNBLIND_TEST ]] && prereg_ok && nstar_done && { ! needs_added_groups || [[ -f $LOG/ADDED_GROUPS_DONE ]]; }
 }
+K_LIST=1,3,5,9,17,33; K_SEEDS=0,1,2,3,4   # H-C2b (pre-registration: K in {1,3,5,9,17,33}, K_train 9)
+k_run() { [[ $1 =~ ^V5-(M|O4b|O4|O5)-s[0-9]+$ ]]; }   # the K-curve arms (not Mwide, not shared_read)
+k_mode() { [[ $1 == V5-O5-* ]] && echo forwards || echo auto; }
 evaluate_test() {
   evaluate $1 test_system $DM $GM test-inrange
   evaluate $1 test_composition $DM $GM test-ood
+  if k_run $1; then
+    evaluate $1 test_composition $DM $GM test-ood-k --candidates $K_LIST --candidate-seed $K_SEEDS --k-mode $(k_mode $1)
+  fi
+}
+test_done() {  # every test evaluation of a run exists
+  [[ -f $RUNS/$1/eval-test-ood/summary.json && -f $RUNS/$1/eval-test-inrange/summary.json ]] || return 1
+  ! k_run $1 || [[ -f $RUNS/$1/eval-test-ood-k/summary.json ]]
 }
 evaluate_run() {  # val and the dev set (M runs only after n*); the test splits only when unblinded
   evaluate $1 val $DM $GM val
@@ -194,7 +206,7 @@ while :; do
       all=1
       for r in "${ORDER[@]}"; do
         case ${EVALED[$r]:-} in failed|stale) continue ;; esac
-        [[ -f $RUNS/$r/eval-test-ood/summary.json && -f $RUNS/$r/eval-test-inrange/summary.json ]] || all=0
+        test_done $r || all=0
       done
       (( all )) && break
     elif [[ -z ${WAITED:-} ]]; then say "all runs trained; waiting for n* / UNBLIND_TEST"; WAITED=1; fi

@@ -132,3 +132,20 @@ def test_imports_yield_to_isaac():
     text = SCRIPT.read_text()
     assert "nice -n 19 .venv/bin/rch-pfn import-system-groups" in text and "--workers 4 " in text
     assert "--workers 8" not in text
+
+
+def test_k_curve_evaluations_for_m_o4b_o4_and_o5_only(tmp_path):
+    root = _root(tmp_path)
+    out = subprocess.run(["bash", "-c", f"export P={root} V5_SOURCE_ONLY=1; source {SCRIPT}; "
+                          "evaluate() { echo \"$1 $5 ${*:6}\"; }; "
+                          "for r in V5-M-s0 V5-O4b-s1 V5-O4-s2 V5-O5-s2 V5-Mwide-s0 V5-O1-s0 V5-shared_read-s0; do evaluate_test $r; done"],
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    k = [line for line in out if " test-ood-k " in line]
+    assert [line.split()[0] for line in k] == ["V5-M-s0", "V5-O4b-s1", "V5-O4-s2", "V5-O5-s2"]
+    for line in k:
+        assert "--candidates 1,3,5,9,17,33 --candidate-seed 0,1,2,3,4" in line
+        assert line.endswith("--k-mode forwards") == line.startswith("V5-O5-")
+    assert len([line for line in out if line.split()[1] == "test-ood"]) == 7  # the primary test evaluation for all
+    text = SCRIPT.read_text()
+    assert '--groups $4 "${@:6}" --output $out' in text  # options before --output: the running-eval check still matches
+    assert "test_done $r || all=0" in text
