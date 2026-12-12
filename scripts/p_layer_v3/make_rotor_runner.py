@@ -34,6 +34,14 @@ apart the pose cannot touch that liner and is reported clear, otherwise the orig
 runs. Hole C keeps the primary strict_geometry; A and B are reported under rotor_hole_strict_geometry.
 The liner contact oracle sums the three liners and lists each under per_liner.
 
+Repair mode (--repair-mode; closed-loop insertion, V5 pre-registration revision 2): the runner then accepts
+--repair plan.json as the v3 runner does (E5). The episode is commanded exactly as without it up to the end
+of the approach back to C (the whole schedule, touches at A and B included, is the same deterministic plan);
+then, instead of the nominal insertion, the tube realigns (0.4 s) to the clear height on the believed hole C
+axis and inserts along it. hole_correction_world maps the nominal hole C frame to the believed one ("true" =
+the run's real hole C, i.e. the rigid motion of station and rotor; omitted = nominal); hand_to_tube defaults
+to the grasp-time calibration. Without --repair-mode the output is unchanged (tests/test_rotor_runner_repair.py).
+
 The patches of make_probe_runner.py apply (grasp error keys, nominal grasp, episode length, held
 phases), with the probe plan replaced by the rotor plan; every patch must apply exactly once.
 """
@@ -308,6 +316,85 @@ SUMMARY_NEW = ("    strict_geometry_summary = geometry_monitor.summarize()\n"
                "        summary.get('all_interpose_sweeps_certified') is True and\n"
                "        summary.get('invalid_reason') is None for summary in rotor_hole_strict_geometry.values()))\n")
 
+REPAIR_REFUSE = """    if args.repair is not None:
+        raise RuntimeError('The rotor runner has no repair mode')
+"""
+PLANNED_ANCHOR = "    report('probe-planned', probe=probe)\n"
+COMMAND_ANCHOR = ("        if t < ends['insert']:\n"
+                  "            index = nominal_clear_index+(last_index-nominal_clear_index)*smooth((t-insert_start)/insert_s)\n")
+# Repair mode (--repair-mode): the v3 E5 repair (make_probe_runner.py), at hole C after the rotor schedule.
+REPAIR_PLAN = """    repair = None
+    if args.repair is not None:
+        # Closed-loop insertion (V5 revision 2): after the rotor schedule (touches at A and B, the arc back
+        # to C and the approach, all unchanged), insert along the believed hole C axis instead of the
+        # nominal one. hole_correction_world maps the nominal hole C frame to the believed one ("true" =
+        # the run's real hole C; omitted = nominal); hand_to_tube defaults to the grasp-time calibration.
+        repair = json.loads(args.repair.read_text(encoding='utf-8'))
+        frame = repair.get('hole_correction_world')
+        correction = (rigid_transform.copy() if frame == 'true' else
+                      np.eye(4) if frame is None else np.asarray(frame, dtype=float))
+        repair_h2t = (hand_to_tube if repair.get('hand_to_tube') is None else
+                      np.asarray(repair['hand_to_tube'], dtype=float))
+        if correction.shape != (4, 4) or repair_h2t.shape != (4, 4) or not (
+                np.all(np.isfinite(correction)) and np.all(np.isfinite(repair_h2t))):
+            raise RuntimeError('Repair plan needs finite 4x4 transforms')
+        repair_path, seed = [], trajectory[corner]
+        for axial in np.linspace(AXIAL_TRAVEL, 0., AXIAL_POINTS):
+            tube_target = desired_tube.copy()
+            tube_target[:3, 3] += outward*axial
+            seed = probe_ik(correction @ tube_target @ np.linalg.inv(repair_h2t), seed)
+            repair_path.append(seed)
+        repair_path = np.array(repair_path)
+        repair_start_index = (AXIAL_POINTS-1)*(1-d_clear/AXIAL_TRAVEL)
+        realign_s = .4
+        ends = {'insert': insert_start+realign_s+insert_s}
+        ends['seat'] = ends['insert']+.75
+        ends['release'] = ends['seat']+1.
+        ends['withdraw'] = ends['release']+2.75
+        ends['lift_clear'] = ends['withdraw']+2.5
+        EPISODE_S = round((ends['lift_clear']+1.)/DT)*DT
+        repair['resolved'] = {'correction_world': correction.tolist(), 'hand_to_tube': repair_h2t.tolist()}
+        probe['schedule'].append({'phase': 'probe_realign', 'hole': 'C', 'touch': touch,
+                                  'start_s': insert_start, 'end_s': insert_start+realign_s})
+        probe.update({'repair': repair, 'phase_ends_s': ends, 'episode_s': EPISODE_S})
+"""
+REPAIR_COMMAND = """        if repair is not None:
+            last = AXIAL_POINTS-1
+            if t < insert_start+realign_s:
+                target = path_q(repair_path, repair_start_index)
+                s = smooth((t-insert_start)/realign_s)
+                q, finger, phase = nominal_clear_q+(target-nominal_clear_q)*s, close_q, 'probe_realign'
+            elif t < ends['insert']:
+                index = repair_start_index+(last-repair_start_index)*smooth(
+                    (t-insert_start-realign_s)/insert_s)
+                q, finger, phase = path_q(repair_path, index), close_q, 'insert'
+            elif t < ends['seat']:
+                q, finger, phase = repair_path[-1], close_q, 'seat'
+            elif t < ends['release']:
+                q, phase = repair_path[-1], 'release'
+                finger = close_q+(release_q-close_q)*smooth(t-ends['seat'])
+            elif t < ends['withdraw']:
+                q = path_q(repair_path, last*(1-smooth((t-ends['release'])/2.75)))
+                finger, phase = release_q, 'withdraw'
+            elif t < ends['lift_clear']:
+                s = smooth((t-ends['withdraw'])/2.5)
+                q = path_q(trajectory, corner*(1-s))+(repair_path[0]-trajectory[corner])*(1-s)
+                finger, phase = release_q, 'lift_clear'
+            else:
+                q, finger, phase = trajectory[0], release_q, 'settle'
+            return np.r_[q, finger, finger], phase
+"""
+
+
+def with_repair(plan: str) -> str:
+    """The rotor plan with the repair mode: the refusal removed, the repair plan and its commands inserted."""
+    for anchor in (REPAIR_REFUSE, PLANNED_ANCHOR, COMMAND_ANCHOR):
+        if plan.count(anchor) != 1:
+            raise SystemExit(f"repair anchor found {plan.count(anchor)} times, expected once: {anchor[:60]!r}")
+    return (plan.replace(REPAIR_REFUSE, "").replace(PLANNED_ANCHOR, REPAIR_PLAN + PLANNED_ANCHOR)
+            .replace(COMMAND_ANCHOR, REPAIR_COMMAND + COMMAND_ANCHOR))
+
+
 ROTOR_PLAN = '''
     # --- C2 v4 rotor multi-hole probing (patched in by rch-pfn scripts/p_layer_v3/make_rotor_runner.py) ---
     # From the top of C's axial path the tube moves at that height about the rotor axis to each
@@ -487,9 +574,12 @@ def rotor_patches(source: str, geometry: str) -> list[tuple[str, str]]:
 
 
 def build(source: str, touches_uv_m: list[list[float]], clear_m: float, touch_m: float,
-          nominal_grasp: list[list[float]], holes: dict[str, float], extra_case_prefixes: tuple[str, ...] = ()) -> str:
+          nominal_grasp: list[list[float]], holes: dict[str, float], extra_case_prefixes: tuple[str, ...] = (),
+          repair: bool = False) -> str:
     plan = (ROTOR_PLAN.replace("__TOUCHES__", json.dumps(touches_uv_m)).replace("__CLEAR__", repr(clear_m))
             .replace("__TOUCH__", repr(touch_m)).replace("__VISITS__", json.dumps(list(holes))))
+    if repair:
+        plan = with_repair(plan)
     geometry = (ROTOR_GEOMETRY.replace("__CENTRE__", json.dumps(ROTOR_CENTRE_XY)).replace("__HOLES__", json.dumps(holes))
                 .replace("__RADIUS__", repr(MOUTH_TO_AXIS_M)))
     hand_error = v3.HAND_ERROR.replace("__NOMINAL_GRASP__", json.dumps(nominal_grasp))
@@ -553,6 +643,8 @@ def main() -> None:
                         help="visited holes in order, NAME=turn in deg from hole C about the rotor axis")
     parser.add_argument("--nominal-grasp", type=Path, required=True,
                         help="JSON with hand_to_tube (4x4, scripts/p_layer_v3/nominal_grasp.py)")
+    parser.add_argument("--repair-mode", action="store_true",
+                        help="accept --repair plan.json (closed-loop insertion at C); off keeps the runner unchanged")
     parser.add_argument("--extra-case-prefix", nargs="*", default=[],
                         help="also accept case ids with these prefixes (v5: v5-); none keeps the v4 runner unchanged")
     args = parser.parse_args()
@@ -579,7 +671,8 @@ def main() -> None:
         raise SystemExit(f"refusing to overwrite {args.output}")
     touches = [[t[0] / 1000, t[1] / 1000] for t in items]
     args.output.write_text(build(args.source.read_text(encoding="utf-8"), touches, args.clear_mm / 1000,
-                                 args.touch_mm / 1000, nominal, holes, tuple(args.extra_case_prefix)), encoding="utf-8")
+                                 args.touch_mm / 1000, nominal, holes, tuple(args.extra_case_prefix),
+                                 args.repair_mode), encoding="utf-8")
 
 
 if __name__ == "__main__":
