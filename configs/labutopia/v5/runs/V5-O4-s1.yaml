@@ -1,5 +1,5 @@
 # V5-O4-s1 (configs/labutopia/v5/make_configs.py): base O4.yaml (method), seed index 1.
-# layout: train-A-D
+# layout: train-A-E
 base: ../../v5base/O4.yaml
 train:
   seed: 20261213
