@@ -117,3 +117,12 @@ def test_o3_takes_at_most_one_slot_per_gpu(tmp_path):
     text = SCRIPT.read_text()
     assert ".venv/bin/rch-pfn train --config $cfg --data $DM --run $run --device $dev" in text
     assert "dev=$(free_gpu $r)" in text
+
+
+def test_a_hold_file_keeps_cuda0_free(tmp_path):
+    root = _root(tmp_path)
+    probe = (f"LOG={root}/logs/mainline/v5; pgrep() {{ return 1; }}; eval \"$(grep '^isaac_running()' {SCRIPT})\"; "
+             "isaac_running && echo held || echo free")
+    assert subprocess.run(["bash", "-c", probe], capture_output=True, text=True, check=True).stdout.split() == ["free"]
+    (root / "logs" / "mainline" / "v5" / "HOLD_CUDA0").write_text("")
+    assert subprocess.run(["bash", "-c", probe], capture_output=True, text=True, check=True).stdout.split() == ["held"]

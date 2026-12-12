@@ -148,7 +148,9 @@ job() {  # config run device
 }
 launch() { setsid nohup bash -c "$(declare -f job); cd $P; DM=$DM; LOG=$LOG; RUNS=$RUNS; job $*" < /dev/null > /dev/null 2>&1 & }
 trainings() { pgrep -fc "rch-pfn train .*--device ${1:-cuda}" || true; }
-isaac_running() { pgrep -f "p_layer_run.sh|runtime_enter.sh" > /dev/null; }
+# cuda:0 is Isaac's: kept free while a layer runs, and while $LOG/HOLD_CUDA0 exists (a closed-loop layer about to
+# start, e.g. hp_v5loop_dev.sh between the dev import and its launch; it removes the file itself).
+isaac_running() { [[ -f $LOG/HOLD_CUDA0 ]] || pgrep -f "p_layer_run.sh|runtime_enter.sh" > /dev/null; }
 free_mib() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i $1 | tr -d ' '; }
 free_gpu() {  # run: prints a usable device or nothing
   (( $(trainings) < MAXJOBS )) || return
