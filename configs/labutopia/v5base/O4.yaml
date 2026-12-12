@@ -4,3 +4,8 @@ base: M.yaml
 model:
   reread_values: false
   second_pass: score
+# Revision 4 (reviewer 审-lead-O4位置监督.md, rule fixed from the loss structure, no error looked at,
+# no value swept): every path that can move positions gets position-loss weight 1.0. Here the final
+# components are the detached candidates, so the only such path is the first pass: round1_weight 1.0.
+train:
+  round1_weight: 1.0
