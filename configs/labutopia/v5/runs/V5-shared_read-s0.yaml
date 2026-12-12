@@ -1,4 +1,5 @@
 # V5-shared_read-s0 (configs/labutopia/v5/make_configs.py): base shared_read.yaml (method), seed index 0.
+# layout: train-A-D
 base: ../../v5base/shared_read.yaml
 train:
   seed: 20261212

@@ -99,6 +99,14 @@ slot_ok() {  # run device: the per-GPU cap of the heavy O3 runs
 [[ -n $GM && -n $GD && -n $CFG && -f $GM/episodes.json && -f $GD/episodes.json && -f $CFG ]] || {
   say "no layout yet ($LOG/LAYOUT from hp_v5full_launch.sh): stop"; exit 1; }
 prereg_ok || { say "pre-registration $PRE missing or not sha256 ${PREREG_SHA:0:16}: stop"; exit 1; }
+# run configs for the chosen layout: O1-family clearance read-out = its training families' range (reviewer,
+# lead 2026-12-12). Written once here before any training if the files are for another layout; LAYOUT never changes.
+lay=$(layout_field layout)
+if ! .venv/bin/python $C/make_configs.py --layout "$lay" --check > /dev/null; then
+  .venv/bin/python $C/make_configs.py --layout "$lay" || { say "make_configs failed: stop"; exit 1; }
+  say "run configs regenerated for layout $lay (clearance read-out); the lead commits configs/labutopia/v5/runs"
+fi
+.venv/bin/python $C/make_configs.py --layout "$lay" --check || { say "run configs do not match layout $lay: stop"; exit 1; }
 missing=()
 for f in $C/import.yaml $(for r in "${ORDER[@]}"; do echo $C/runs/$r.yaml; done); do [[ -f $f ]] || missing+=($f); done
 (( ${#missing[@]} == 0 )) || { say "configs not settled, missing ${#missing[@]}: ${missing[*]:0:6} ...: stop"; exit 1; }

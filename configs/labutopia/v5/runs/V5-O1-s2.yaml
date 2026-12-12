@@ -1,4 +1,7 @@
 # V5-O1-s2 (configs/labutopia/v5/make_configs.py): base O1.yaml (method), seed index 2.
+# layout: train-A-D
 base: ../../v5base/O1.yaml
 train:
   seed: 20261214
+model:
+  clearance_readout_mm: [0.245, 0.445]  # training families of train-A-D only
