@@ -201,3 +201,41 @@ def test_k_curve(gate):
     assert flat["gain"] == pytest.approx(0.0)
     falling = gate.k_curve_verdict({1: 0.30, 5: 0.25, 17: 0.22, 33: 0.221})
     assert falling["gain"] > 0.2 and falling["max_rise_mm"] == pytest.approx(0.001)
+
+
+def test_k_error_prefers_the_seed_average(gate):
+    row = {"true_uv": [0.0, 0.0], "k_q1_uv": {"3": [0.3, 0.0]}}
+    assert gate.k_error(row, 3) == pytest.approx(0.3)  # seed 0 only
+    row["k_err_mm"] = {"3": 0.2}  # mean over candidate seeds 0..4
+    assert gate.k_error(row, 3) == pytest.approx(0.2)
+
+
+def test_clearance_response(gate):
+    rows = []
+    for frac in (-0.5, 0.0):
+        row = _row(frac, 0.0, 0.2)
+        row.update({"clearance_final_mm": 0.40, "clr_shift+0.10_q1_base_m": [0.00005, 0.0, 0.0],
+                    "clr_shift+0.10_q1_uv": [0.05, 0.0], "clr_shift+0.10_final_clearance_mm": 0.43})
+        rows.append(row)
+    r = gate.summarize_rows(rows, None, 0.21)["-0.5"]["clearance_response"]["shift+0.10"]
+    assert r["q1_move_mm"] == pytest.approx(0.05) and r["q1_err_change_mm"] == pytest.approx(0.05)
+    assert r["clearance_follow"] == pytest.approx(0.3)
+
+
+def test_clearance_hook_shifts_the_model_input(gate):
+    torch = pytest.importorskip("torch")
+
+    class Toy:
+        def _explicit_state(self, poses, change, clearance, weights):
+            return clearance
+
+    toy = Toy()
+    clr = gate.install_clearance_hook(toy)
+    c = torch.tensor([[0.3, 0.5]])
+    assert torch.equal(toy._explicit_state(None, None, c, None), c)
+    clr["shift"] = 0.1
+    assert torch.allclose(toy._explicit_state(None, None, c, None), c + 0.1)
+    clr.clear()
+    clr["value"] = 0.82
+    assert torch.allclose(toy._explicit_state(None, None, c, None), torch.full_like(c, 0.82))
+    assert torch.equal(c, torch.tensor([[0.3, 0.5]]))  # the caller's tensor is untouched

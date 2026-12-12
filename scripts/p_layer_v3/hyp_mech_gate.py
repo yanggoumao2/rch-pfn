@@ -166,6 +166,14 @@ def axis_metrics(weights, points, cov: np.ndarray) -> tuple[float, float]:
     return ratio, float(abs(v1 @ u1))
 
 
+def k_error(row: dict, k) -> float:
+    """q1 error (mm) of hole C at candidate count k: the mean over candidate seeds when the record has
+    them (k_err_mm), else from the stored q1 (k_q1_uv)."""
+    if "k_err_mm" in row:
+        return float(row["k_err_mm"][str(k)])
+    return float(np.linalg.norm(np.subtract(row["k_q1_uv"][str(k)], row["true_uv"])))
+
+
 def paired_k_gain(model_rows: list[dict], control_rows: list[dict] | None, draws: int, seed: int = 0) -> dict:
     """K-curve gain (relative error drop from the smallest to the largest common K) of the model, of the
     control, and their difference, with a paired bootstrap over records matched by (system, episode,
@@ -174,7 +182,7 @@ def paired_k_gain(model_rows: list[dict], control_rows: list[dict] | None, draws
         return (r["system_id"], r["episode_id"], round(r["query_fraction"], 3))
 
     def errors(rows, ks):
-        return np.array([[np.linalg.norm(np.subtract(r["k_q1_uv"][str(k)], r["true_uv"])) for k in ks] for r in rows])
+        return np.array([[k_error(r, k) for k in ks] for r in rows])
 
     rng = np.random.default_rng(seed)
     ks = sorted({int(k) for r in model_rows for k in r["k_q1_uv"]})
@@ -270,6 +278,11 @@ def summarize_rows(rows: list[dict], posterior: RotorPosterior | None, noise_mm:
         cand = [r for r in g if r.get("candidates_uv")]
         if cand:
             s["spread_candidates_mm"] = float(np.mean([hypothesis_spread(np.ones(len(r["candidates_uv"])), r["candidates_uv"]) for r in cand]))
+        q0_rms = float(np.sqrt(np.mean([err(r["q0_uv"], r) ** 2 for r in g])))
+        s["q0_rms_err_mm"] = q0_rms  # method's 交付-阶段1 4.2 normalizer: spread / first-pass actual error
+        s["spread_over_q0_rms"] = s["spread_hyp_mm"] / q0_rms if q0_rms > 0 else None
+        if "spread_candidates_mm" in s and q0_rms > 0:
+            s["candidate_spread_over_q0_rms"] = s["spread_candidates_mm"] / q0_rms
         if posterior is not None and key != "all" and all(r.get("true_holes_uv_mm") for r in g):
             touches = touches_at(float(key))
             stds, errs, exact, axis_ratio, axis_cos = [], [], [], [], []
@@ -290,10 +303,27 @@ def summarize_rows(rows: list[dict], posterior: RotorPosterior | None, noise_mm:
             s["spread_ratio"] = s["spread_hyp_mm"] / s["posterior_std_mm"]
             if "spread_candidates_mm" in s:
                 s["candidate_spread_ratio"] = s["spread_candidates_mm"] / s["posterior_std_mm"]
+        cl = [r for r in g if any(k.startswith("clr_") for k in r)]
+        if cl:  # S-3: response of q1 and of the final clearance to the hypothesis clearance
+            cases = sorted({k[4:-10] for r in cl for k in r if k.startswith("clr_") and k.endswith("_q1_base_m")})
+            s["clearance_response"] = {}
+            for c in cases:
+                rs = [r for r in cl if f"clr_{c}_q1_base_m" in r]
+                move = [float(np.linalg.norm(_xy_mm(r[f"clr_{c}_q1_base_m"]) - _xy_mm(r["q1_base_m"]))) for r in rs]
+                d_err = [err(r[f"clr_{c}_q1_uv"], r) - err(r["q1_uv"], r) for r in rs]
+                entry = {"q1_move_mm": float(np.mean(move)), "q1_err_change_mm": float(np.mean(d_err))}
+                fin = [(r[f"clr_{c}_final_clearance_mm"], r["clearance_final_mm"]) for r in rs
+                       if r.get(f"clr_{c}_final_clearance_mm") is not None and r.get("clearance_final_mm") is not None]
+                if fin:
+                    change = np.array([a - b for a, b in fin])
+                    entry["final_clearance_change_mm"] = float(change.mean())
+                    if c.startswith("shift"):
+                        entry["clearance_follow"] = float(change.mean() / float(c[5:]))  # 1 = copies, 0 = rereads
+                s["clearance_response"][c] = entry
         kc = [r for r in g if r.get("k_q1_uv")]
         if kc:
             ks = sorted({int(k) for r in kc for k in r["k_q1_uv"]})
-            s["k_curve"] = k_curve_verdict({k: float(np.mean([err(r["k_q1_uv"][str(k)], r) for r in kc if str(k) in r["k_q1_uv"]]))
+            s["k_curve"] = k_curve_verdict({k: float(np.mean([k_error(r, k) for r in kc if str(k) in r["k_q1_uv"]]))
                                             for k in ks})
             s["k_mode"] = kc[0].get("k_mode")
             best = [r for r in kc if r.get("k_best_err_mm")]
@@ -356,6 +386,9 @@ def print_table(summary: dict) -> None:
                   + f" gain {kc['gain']:.3f} max rise {kc['max_rise_mm']:+.4f}")
             if summary[k].get("k_best_candidate_err_mm"):
                 print("   best candidate: " + ", ".join(f"K={a}:{b:.3f}" for a, b in summary[k]["k_best_candidate_err_mm"].items()))
+    for k in keys:
+        if summary.get(k, {}).get("clearance_response"):
+            print(f"clearance @{k}: " + json.dumps(summary[k]["clearance_response"]))
     if summary.get("k_gain_c0"):
         print("K gain at C 0%:", json.dumps(summary["k_gain_c0"]))
     print("gate:", json.dumps(summary["gate"], ensure_ascii=False, indent=1))
@@ -373,6 +406,32 @@ def shift_hole(x, edge, d_mm, hole_scale: float):
     x[:, :, edge[0] == 1, 0:2] += d
     x[:, :, edge[1] == 1, 6:8] += d
     return x
+
+
+def install_clearance_hook(model) -> dict:
+    """S-3: the clearance (mm) each hypothesis carries into the explicit state is shifted by
+    clr["shift"] or replaced by clr["value"]. Wraps the model's own _explicit_state, so the column
+    position and the chart normalization come from model.py, not from here; both paths that read the
+    explicit state (hypothesis_state and the conditioner's forward model) see the change. No-op for
+    models without model.clearance_state."""
+    clr: dict = {}
+    inner = model._explicit_state
+
+    def wrapped(poses, change, clearance, weights):
+        if clearance is not None and clr:
+            clearance = clearance.clone() + clr["shift"] if "shift" in clr else clearance.clone().fill_(clr["value"])
+        return inner(poses, change, clearance, weights)
+
+    model._explicit_state = wrapped
+    return clr
+
+
+def clearance_estimate(belief) -> float | None:
+    """Weighted mean clearance (mm) of a belief, None without a clearance head."""
+    if getattr(belief, "clearance_mean", None) is None:
+        return None
+    w = belief.weights[0]
+    return float((w * belief.clearance_mean[0]).sum())
 
 
 def install_hooks(model, edge, hole_scale: float) -> tuple[dict, dict, dict]:
@@ -430,7 +489,8 @@ def run(args) -> None:  # pragma: no cover - needs a checkpoint and data
     two_pass = mcfg.rounds == 2
     source = getattr(mcfg, "hypothesis_source", "modes")
     second = getattr(mcfg, "second_pass", "hypothesis")
-    has_candidates = "candidates" in inspect.signature(model.forward).parameters and source == "draws"
+    params = inspect.signature(model.forward).parameters
+    has_candidates = "candidates" in params  # every model since method aa0e311; older code: draws only
     ds = EpisodeDataset(Path(args.data), args.split, cfg)
     edge = model.edge_index
     scale = scales(mcfg, "cpu")
@@ -454,23 +514,35 @@ def run(args) -> None:  # pragma: no cover - needs a checkpoint and data
         else:
             ks, k_mode = [], None
     else:
-        k_mode = "candidates" if ks else None
+        k_mode = ("candidates" if source == "draws" else "kept-modes") if ks else None
+    # Non-draws models keep their first K learned modes, K <= modes; larger K are reported flat at
+    # K = modes (method 交付-阶段2: the curve of a model without candidates cannot go further).
+    k_cap = None if k_mode == "candidates" else mcfg.modes
+    seeds = [int(x) for x in args.candidate_seeds.split(",")] if k_mode == "candidates" and "candidate_seed" in params else [0]
 
 
     captured, swap_in, shift = install_hooks(model, edge, hole_scale) if two_pass else ({}, {}, {})
+    clearance_on = bool(getattr(mcfg, "clearance_state", False)) and two_pass
+    clr = install_clearance_hook(model) if clearance_on else {}
+    clr_cases = {}
+    if clearance_on:
+        clr_cases = {f"shift{d:+.2f}": {"shift": d} for d in (float(x) for x in args.clearance_shifts.split(",") if x)}
+        clr_cases.update({f"value{v:.3f}": {"value": v} for v in (float(x) for x in args.clearance_values.split(",") if x)})
 
     def mixture(belief):
         w = belief.weights[0]
         means = belief.mean[0][:, 1, :3] * scale[1, :3]  # [K,3] m
         return w, means, (w[:, None] * means).sum(0)
 
-    def forward(index, k=None):
+    def forward(index, k=None, seed=0):
         ev, tg = collate_episodes([evaluation_sample(ds, index, cfg)])
         with torch.no_grad():
             if k is None:
                 return model(ev, tg.future_actions)
             if k_mode == "candidates":
-                return model(ev, tg.future_actions, candidates=k)
+                return model(ev, tg.future_actions, candidates=k, **({"candidate_seed": seed} if seed else {}))
+            if k_mode == "kept-modes":
+                return model(ev, tg.future_actions, candidates=min(k, k_cap))
             saved = model.cfg
             model.cfg = dataclasses.replace(saved, modes=k)
             try:
@@ -504,10 +576,12 @@ def run(args) -> None:  # pragma: no cover - needs a checkpoint and data
         return ref, extra
 
     t0 = time.time()
-    base = {}
+    base, base_clr = {}, {}
     mine_ids = {it[0] for n, it in enumerate(items) if n % shards == shard}
     for i, *_ in items:  # every record: donors may come from other shards
         out = forward(i)
+        if clr_cases and i in mine_ids:
+            base_clr[i] = (clearance_estimate(out.first), clearance_estimate(out.final))
         base[i] = (mixture(out.first)[2].numpy(), mixture(out.final)[2].numpy(), captured.pop("args", None),
                    describe(i, out) if i in mine_ids else None)
     print(f"base {len(items)} in {time.time() - t0:.0f}s", flush=True)
@@ -547,16 +621,31 @@ def run(args) -> None:  # pragma: no cover - needs a checkpoint and data
                     shift.clear()
                     row[f"pert{name}_q0_base_m"] = mixture(o.first)[2].tolist()
                     row[f"pert{name}_q1_base_m"] = mixture(o.final)[2].tolist()
+            if clr_cases:  # S-3: does the second pass read the hypothesis clearance?
+                row["clearance_first_mm"], row["clearance_final_mm"] = base_clr.get(i, (None, None))
+                for name, case in clr_cases.items():
+                    clr.update(case)
+                    o = forward(i)
+                    clr.clear()
+                    row[f"clr_{name}_q1_base_m"] = mixture(o.final)[2].tolist()
+                    row[f"clr_{name}_q1_uv"] = _offset_mm(mixture(o.final)[2].numpy(), ref)
+                    row[f"clr_{name}_final_clearance_mm"] = clearance_estimate(o.final)
             if ks:
-                row["k_mode"] = k_mode
-                row["k_q1_uv"], row["k_best_err_mm"] = {}, {}
+                row["k_mode"], row["k_seeds"], row["k_cap"] = k_mode, seeds, k_cap
+                row["k_q1_uv"], row["k_err_mm"], row["k_best_err_mm"] = {}, {}, {}
+                true = np.asarray(row["true_uv"])
                 for k in ks:
-                    o = forward(i, k)
-                    row["k_q1_uv"][str(k)] = _offset_mm(mixture(o.final)[2].numpy(), ref)
-                    hyp = getattr(o, "hypotheses", None)
-                    cand = (hyp[0][:, 1, :3] * scale[1, :3]).numpy() if hyp is not None and k_mode == "candidates" else mixture(o.first)[1].numpy()
-                    true = np.asarray(row["true_uv"])
-                    row["k_best_err_mm"][str(k)] = float(min(np.linalg.norm(np.subtract(_offset_mm(c, ref), true)) for c in cand))
+                    q1s, best = [], []
+                    for seed in seeds:  # method: average the mechanism curves over candidate seeds 0..4
+                        o = forward(i, k, seed)
+                        q1s.append(_offset_mm(mixture(o.final)[2].numpy(), ref))
+                        hyp = getattr(o, "hypotheses", None)
+                        cand = ((hyp[0][:, 1, :3] * scale[1, :3]).numpy() if hyp is not None and k_mode == "candidates"
+                                else mixture(o.final)[1].numpy())
+                        best.append(min(np.linalg.norm(np.subtract(_offset_mm(c, ref), true)) for c in cand))
+                    row["k_q1_uv"][str(k)] = q1s[0]
+                    row["k_err_mm"][str(k)] = float(np.mean([np.linalg.norm(np.subtract(q, true)) for q in q1s]))
+                    row["k_best_err_mm"][str(k)] = float(np.mean(best))
             fh.write(json.dumps(row) + "\n")
             fh.flush()
             if n % 25 == 0:
@@ -578,6 +667,10 @@ def main() -> None:
     r.add_argument("--delta-mm", type=float, default=0.3)
     r.add_argument("--no-perturb", action="store_true")
     r.add_argument("--candidates", default="", help="comma list of test-time candidate counts (④); odd, e.g. 1,3,5,9,17,33 (A-2)")
+    r.add_argument("--clearance-shifts", default="0.1,-0.1", help="S-3: shift every hypothesis clearance by these mm")
+    r.add_argument("--clearance-values", default="0.245,0.82",
+                   help="S-3: replace every hypothesis clearance by another family's (mm; v5 a and g)")
+    r.add_argument("--candidate-seeds", default="0,1,2,3,4", help="candidate_seed values averaged in the K curve (draws)")
     r.add_argument("--threads", type=int, default=4)
     s = sub.add_parser("summarize")
     s.add_argument("records", nargs="+", type=Path)
