@@ -1,0 +1,213 @@
+{
+ "protocol": "v5-gap-sweep",
+ "version": 3,
+ "seed": 20261216,
+ "base_config": "configs/labutopia/v5/system_groups_v5.json",
+ "design": "Gap sweep (coordinator via lead; reviewer 评估-读数无间隙信息对V5的影响.md section 3; design 2026-12-13): one training-family system of the V5 main manifest, its hole positions and commands fixed, only the liner bore changes. Raw per-step signals (model-observations.jsonl, motion.json) are saved by the runner as in every V5 episode; the 90-dim touch readings are extracted afterwards. Not part of V5: no F/G family, no test system, no V5 result is used.",
+ "asset_root": "/work/artifacts/geometry-sweep-v5-20261213",
+ "liner_outer_diameter_m": 0.026,
+ "families": {
+  "sw0200": {
+   "liner_inner_diameter_m": 0.02231,
+   "asset": "v5sw-c0200"
+  },
+  "sw0250": {
+   "liner_inner_diameter_m": 0.02241,
+   "asset": "v5sw-c0250"
+  },
+  "sw0300": {
+   "liner_inner_diameter_m": 0.02251,
+   "asset": "v5sw-c0300"
+  },
+  "sw0350": {
+   "liner_inner_diameter_m": 0.02261,
+   "asset": "v5sw-c0350"
+  },
+  "sw0400": {
+   "liner_inner_diameter_m": 0.02271,
+   "asset": "v5sw-c0400"
+  },
+  "sw0450": {
+   "liner_inner_diameter_m": 0.02281,
+   "asset": "v5sw-c0450"
+  },
+  "sw0500": {
+   "liner_inner_diameter_m": 0.02291,
+   "asset": "v5sw-c0500"
+  },
+  "sw0550": {
+   "liner_inner_diameter_m": 0.02301,
+   "asset": "v5sw-c0550"
+  },
+  "sw0600": {
+   "liner_inner_diameter_m": 0.02311,
+   "asset": "v5sw-c0600"
+  },
+  "sw0650": {
+   "liner_inner_diameter_m": 0.02321,
+   "asset": "v5sw-c0650"
+  },
+  "sw0700": {
+   "liner_inner_diameter_m": 0.02331,
+   "asset": "v5sw-c0700"
+  },
+  "sw0750": {
+   "liner_inner_diameter_m": 0.02341,
+   "asset": "v5sw-c0750"
+  },
+  "sw0800": {
+   "liner_inner_diameter_m": 0.02351,
+   "asset": "v5sw-c0800"
+  },
+  "sw0850": {
+   "liner_inner_diameter_m": 0.02361,
+   "asset": "v5sw-c0850"
+  },
+  "sw0900": {
+   "liner_inner_diameter_m": 0.02371,
+   "asset": "v5sw-c0900"
+  }
+ },
+ "clearance_grid_mm": {
+  "first": 0.2,
+  "step": 0.05,
+  "count": 15,
+  "last": 0.9,
+  "unit": "V5 LABEL clearance (bore - 21.91)/2; physical = label + 0.145. Family names swNNNN are label clearances in micrometres."
+ },
+ "parts": {
+  "open": {
+   "max_label_clearance_mm": 0.57,
+   "families": "sw0200 .. sw0550",
+   "meaning": "label <= 0.57 (family E's label): opened at once, only to decide whether the readings carry clearance information and which touch offset"
+  },
+  "sealed": {
+   "min_label_clearance_mm": 0.57,
+   "families": "sw0600 .. sw0900",
+   "meaning": "label > 0.57: own layer directory; sha256 list and read-only right after the layer finishes; not loaded or extracted until the new protocol design (V6 pre-registration or the redone premise rules) is committed (reviewer)"
+  }
+ },
+ "base_system": {
+  "manifest": "data/system-groups-v5ae-20261213",
+  "family": "fam-C",
+  "split": "train",
+  "pick": "the first group by id that is not one of the premise test's in-range evaluation groups (exclude_groups)",
+  "episodes": {
+   "small": "the group's episode with the smallest max(|A|, |B|) hole offset",
+   "large": "the group's episode with the largest min(|A|, |B|)"
+  },
+  "why": "a training family in the middle of the A-D range; a training system, never a test system",
+  "exclude_groups": [
+   "v5-fam-A-g02",
+   "v5-fam-B-g04",
+   "v5-fam-C-g02",
+   "v5-fam-D-g02"
+  ],
+  "not_a_test_system": "v5-fam-C-g03 is a V5 TRAINING group (split train); no V5 test system (test-system or test-composition) and no family F/G is used"
+ },
+ "repeats": {
+  "count": 3,
+  "meaning": "repeat 1 keeps the episode's initial_pose_seed; repeats 2 and 3 draw new seeds once from the sweep stream; each repeat's seed is the same at every clearance and in every layer, so the in-hand start differs between repeats but not along the grid; the repeat spread is reported per clearance (signal-to-noise per clearance, reviewer)"
+ },
+ "layers": {
+  "main-open": {
+   "part": "open",
+   "touch_uv_mm": [
+    [
+     1.2,
+     0.0
+    ],
+    [
+     -1.2,
+     0.0
+    ],
+    [
+     0.0,
+     1.2
+    ],
+    [
+     0.0,
+     -1.2
+    ]
+   ],
+   "repeats": 3,
+   "role": "the sweep with the V5 touches"
+  },
+  "main-sealed": {
+   "part": "sealed",
+   "touch_uv_mm": [
+    [
+     1.2,
+     0.0
+    ],
+    [
+     -1.2,
+     0.0
+    ],
+    [
+     0.0,
+     1.2
+    ],
+    [
+     0.0,
+     -1.2
+    ]
+   ],
+   "repeats": 3,
+   "role": "the same above 0.57 (sealed)"
+  },
+  "touch09-open": {
+   "part": "open",
+   "touch_uv_mm": [
+    [
+     0.9,
+     0.0
+    ],
+    [
+     -0.9,
+     0.0
+    ],
+    [
+     0.0,
+     0.9
+    ],
+    [
+     0.0,
+     -0.9
+    ]
+   ],
+   "repeats": 2,
+   "role": "report only: 0.9 mm touches"
+  },
+  "touch06-open": {
+   "part": "open",
+   "touch_uv_mm": [
+    [
+     0.6,
+     0.0
+    ],
+    [
+     -0.6,
+     0.0
+    ],
+    [
+     0.0,
+     0.6
+    ],
+    [
+     0.0,
+     -0.6
+    ]
+   ],
+   "repeats": 2,
+   "role": "report only: 0.6 mm touches (method: the tip lands about 0.6 mm off the command, median 1.5 mm from the axis at 1.2)"
+  }
+ },
+ "tube_body_od_mm": 21.62,
+ "tube_body_od_source": "preregistration correction 2 (cf12792): docs/REAL_DATA_COLLECTION_PROTOCOL_v2.md lines 43-49, real-tube-station-check/station-layout.json (0.02162), calibration report aa55d6f line 44",
+ "label_tube_od_mm": 21.91,
+ "label_tube_od_note": "VOID as a physical value (derived from estimated clearances, not checked against the geometry); kept only to write the V5 label clearance next to the physical one: physical = label + 0.145 mm",
+ "chamfer_mm": 0.6,
+ "knee_offset_mm_physical": 0.58,
+ "knee_note": "reference only (expected_knee_mm = physical clearance + 0.58; equals label clearance + 0.725): about the 0.6 mm lip chamfer; preregistration correction 2"
+}
