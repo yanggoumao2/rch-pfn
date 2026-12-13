@@ -65,6 +65,13 @@ def test_frozen_lists():
     assert sum(r.startswith("V5-O5-") for r in uc.WHITELIST) == 3
     assert {r.rsplit("-", 1)[0] for r in uc.WHITELIST} == {"V5-O1", "V5-O2", "V5-O3", "V5-Bonly", "V5-O5"}
     assert uc.SHA["reports/mainline/V5/预注册.md"].startswith("29c7aca1")
+    assert uc.SHA["reports/mainline/V5/修订10-追加1-1b降为只报告.md"].startswith("94b12773")
+    assert uc.SHA["reports/mainline/V5/修订10-追加2-O1矩与查询时刻.md"].startswith("c3b45f91")
+    assert uc.SHA["reports/mainline/V5/bhat/geometry-bias-prediction.json"].startswith("3f6d3d88")
+    assert uc.SHA["scripts/newM/geometry_bias.py"].startswith("0bfef989")
+    assert uc.SHA["scripts/newM/geometry_bias_v1b.py"].startswith("e7e20fe3")
+    assert uc.SHA["scripts/newM/physics_forward.py"].startswith("16b730af")
+    assert uc.SHA["logs/team-20261212/design/rev10/friction-strata.json"].startswith("344d5bb1")
 
 
 def test_shipped_whitelist_file_is_the_frozen_list():
@@ -228,3 +235,15 @@ def test_cli_exit_codes(ready, monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         uc.main()
     assert e.value.code == 3 and "NOT UNBLINDED" in capsys.readouterr().out
+
+
+def test_pending_sha_fails_closed(ready, monkeypatch):
+    """A registered file whose sha is not filled in blocks unblinding even when the file exists."""
+    rel = "reports/mainline/V5/bhat/geometry-bias-prediction.json"
+    monkeypatch.setitem(uc.SHA, rel, uc.PENDING)
+    assert _has(uc.check(ready), f"{rel} sha256 not registered yet")
+
+
+def test_shipped_table_has_no_pending_entry():
+    """After main edf87a2 every registered file has a real sha256 (64 hex digits)."""
+    assert all(len(w) == 64 and int(w, 16) >= 0 for w in uc.SHA.values())
