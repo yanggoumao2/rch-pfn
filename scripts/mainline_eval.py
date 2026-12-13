@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -298,6 +299,10 @@ def main() -> None:
     parser.add_argument("--k-mode", default="auto", choices=["auto", "candidates", "kept-modes", "forwards"],
                         help="auto: drawn candidates for hypothesis_source=draws, else kept modes; forwards = O5")
     args = parser.parse_args()
+    # V5 revision 10 section 6: only the 23 whitelisted O-arm runs may be scored on a test split
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "p_layer_v3"))
+    from v5_unblind_check import require_whitelisted
+    require_whitelisted(args.checkpoint, args.split)
     ks = [int(k) for k in args.candidates.split(",") if k]
     seeds = [int(s) for s in args.candidate_seed.split(",") if s]
     rows, summary = evaluate(args.checkpoint, args.data, args.split, args.groups, args.device, ks, seeds, args.k_mode)

@@ -77,7 +77,8 @@ needs_added_groups() {
 }
 prereg_ok() { [[ -f $PRE ]] && [[ $(sha256sum $PRE | cut -d' ' -f1) == "$PREREG_SHA" ]]; }
 unblinded() {
-  [[ -f $LOG/UNBLIND_TEST ]] && prereg_ok && nstar_done && { ! needs_added_groups || [[ -f $LOG/ADDED_GROUPS_DONE ]]; }
+  [[ -f $LOG/UNBLIND_TEST ]] && prereg_ok && nstar_done && { ! needs_added_groups || [[ -f $LOG/ADDED_GROUPS_DONE ]]; } &&
+    .venv/bin/python scripts/p_layer_v3/v5_unblind_check.py > $LOG/unblind-check.log 2>&1   # revision 10 section 6
 }
 K_LIST=1,3,5,9,17,33; K_SEEDS=0,1,2,3,4   # H-C2b (pre-registration: K in {1,3,5,9,17,33}, K_train 9)
 k_run() { [[ $1 =~ ^V5-(M|O4b|O4|O5)-s[0-9]+$ ]]; }   # the K-curve arms (not Mwide, not shared_read)
