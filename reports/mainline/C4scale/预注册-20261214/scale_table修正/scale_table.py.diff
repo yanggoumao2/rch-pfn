@@ -1,0 +1,15 @@
+--- scale_table.py.orig	2026-12-12 00:27:56.000000000 -0700
++++ scale_table.py	2026-12-13 09:52:25.000000000 -0700
+@@ -221,7 +221,11 @@
+                                    and primary["cluster_bootstrap_95"][0] > 0)}
+         else:
+             out["primary"] = {"criterion_met": None, "reason": "a two-pass cell has no complete run"}
+-            out["descriptive"] = {"twopass_12_vs_6": compare(two[6], two[12]), "twopass_24_vs_12": compare(two[12], two[24])}
++        # descriptive 12 vs 6 and 24 vs 12 (pre-registration section 5), whether or not the primary can be computed,
++        # only when both cells have complete runs (pre-registration 8.2 item 2: they were in the else branch only)
++        for small, large in ((6, 12), (12, 24)):
++            if two[small] and two[large]:
++                out.setdefault("descriptive", {})[f"twopass_{large}_vs_{small}"] = compare(two[small], two[large])
+         for other in ("onepass", "loop"):
+             for n in (6, 12, 24):
+                 a, b = ready("twopass", n), ready(other, n)

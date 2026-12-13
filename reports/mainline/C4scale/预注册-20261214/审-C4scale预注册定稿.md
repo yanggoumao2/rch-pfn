@@ -37,3 +37,10 @@ reviewer，HP 12-14 约 01:15。只读。一次列全。
 ---
 ## 补记 2：b92c68dc —— 可（上文不改）
 - 相对 409d779c 只在 8.8 末尾加两句：8.7 的"待填"由 8.8 填上；驱动不派 loop 的做法由 diagnose 在优先级方案里给出、Kunyu 定后执行，不改运行中的脚本 ✔。以 b92c68dc 封存。
+
+---
+## 补记 3：scale_table.py 修正 cb0504ad（原 4cb0f90f）—— 可（上文不改）
+- 【代码核实】diff 只动了第 224 行一处：两项描述移到 if/else 之后，循环 (6,12)、(12,24)，只在两格都非 None 时算。键名生成 f"twopass_{large}_vs_{small}" 得到 twopass_12_vs_6 = compare(two[6], two[12])、twopass_24_vs_12 = compare(two[12], two[24])，和原来一致。primary、criterion_met、completeness 一行没动 ✔。
+- 单测（8ef6b24b，合成数据）：修正版 2 passed；原版 2 failed，失败的第 2 条正是 compare(None) 的 TypeError ✔。上 HP 前用项目 .venv 重跑一次。
+- loop：unregistered 只按 twopass 算（incomplete(runs, ("twopass",))），所以 loop 不跑不影响 criterion_met ✔。completeness.missing 仍会列出 loop 的 11 个 run，**不必为此改代码**，按 8.8 在结果说明里注明"按止损线删除，不算缺失"即可。
+- 改后 sha cb0504ad 替代封存表里的 4cb0f90f，由组长补进封存说明。
