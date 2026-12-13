@@ -19,7 +19,7 @@ Target place: scripts/p_layer_v3/v5_unblind_check.py, with configs/labutopia/v5/
      revision 10 addendum 1 94b12773... (main 0155ab7), addendum 2 c3b45f91... (main b3b256d), and the b_hat
      files (addendum 1 item 5; main edf87a2: reports/mainline/V5/bhat/geometry-bias-prediction.json and
      scripts/newM/geometry_bias.py, geometry_bias_v1b.py, physics_forward.py); an entry whose sha is not
-     registered yet (PENDING) always fails; and the friction-strata table (revision 10 section 5, 344d5bb1...);
+     registered yet (PENDING) always fails; and the friction-strata table (revision 10 section 5, 344d5bb1...); the b_hat effective-clearance sensitivity files (main f6bbb12: notes, rest-0.15 output, script; report only);
    - the whitelist file is the frozen list.
    It never creates UNBLIND_TEST and never evaluates; the added-groups condition stays in mainline_v5.sh
    (it reads sample-size.json, which this check does not).
@@ -58,6 +58,11 @@ SHA = {  # revision 10 section 5 (workstation files)
     "scripts/newM/geometry_bias.py": "0bfef989c9cc26c5a3978c5ee190a4d14700f3e1828f50b082ba6c0b5dc6dc53",
     "scripts/newM/geometry_bias_v1b.py": "e7e20fe30cb3c0c40c6bc8a9415635bea3b3c03f4ef67e2af746b26612a43950",
     "scripts/newM/physics_forward.py": "16b730af6a1673c426cf79271768a8b008be69304169409cb1ff67515a80bbcd",
+    # b_hat effective-clearance sensitivity (report only, no criterion; lead 12-13, main f6bbb12): only checks
+    # that the registered files are unchanged
+    "reports/mainline/V5/bhat/有效间隙敏感度.md": "1d8d2cd4709a7b3b06d08f541c673847f0f46e4c717befa2a10c04d67f7f0239",
+    "reports/mainline/V5/bhat/sensitivity/bhat-eff-rest0.15.json": "bdbcd945d32374e0efd9c0cee732e8f36b529097c0af978f5fc010cba7b921b8",
+    "scripts/newM/bhat_eff_sens.py": "c61475ed454d40ad927aa2524fd7188ed1f7cb649130cb584cc4accae351b2c3",
 }
 WHITELIST_FILE = "configs/labutopia/v5/test_whitelist.txt"
 RUNS, LOG = "runs/mainline", "logs/mainline/v5"

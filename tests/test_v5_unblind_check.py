@@ -72,6 +72,9 @@ def test_frozen_lists():
     assert uc.SHA["scripts/newM/geometry_bias_v1b.py"].startswith("e7e20fe3")
     assert uc.SHA["scripts/newM/physics_forward.py"].startswith("16b730af")
     assert uc.SHA["logs/team-20261212/design/rev10/friction-strata.json"].startswith("344d5bb1")
+    assert uc.SHA["reports/mainline/V5/bhat/有效间隙敏感度.md"].startswith("1d8d2cd4")
+    assert uc.SHA["reports/mainline/V5/bhat/sensitivity/bhat-eff-rest0.15.json"].startswith("bdbcd945")
+    assert uc.SHA["scripts/newM/bhat_eff_sens.py"].startswith("c61475ed")
 
 
 def test_shipped_whitelist_file_is_the_frozen_list():
