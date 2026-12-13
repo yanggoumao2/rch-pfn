@@ -1,0 +1,49 @@
+.
+[time] test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[0.0]: 0.075 s
+.
+[time] test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[5.0]: 0.043 s
+.
+[time] test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[9.0]: 0.056 s
+.
+[time] test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[17.0]: 0.057 s
+.
+[time] test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[30.0]: 0.066 s
+.
+[time] test_3_the_arms_differ_only_by_the_in_hand_tilt[0.0]: 0.111 s
+.
+[time] test_3_the_arms_differ_only_by_the_in_hand_tilt[5.0]: 0.105 s
+.
+[time] test_3_the_arms_differ_only_by_the_in_hand_tilt[9.0]: 0.119 s
+.
+[time] test_3_the_arms_differ_only_by_the_in_hand_tilt[17.0]: 0.108 s
+.
+[time] test_3_the_arms_differ_only_by_the_in_hand_tilt[30.0]: 0.100 s
+.
+[time] test_decision_time_is_half_a_second_into_the_last_retreat_and_before_the_insertion: 0.003 s
+.
+[time] test_true_hand_to_tube_reads_the_window_and_ignores_later_samples: 2.367 s
+.
+[time] test_1_the_two_plans_differ_only_in_hand_to_tube_and_act_only_from_insert_start: 1.945 s
+.
+[time] test_the_planning_grasp_must_be_the_nominal_grasp_file: 1.770 s
+
+============================== slowest durations ===============================
+2.35s call     tests/test_c_oracle_tip.py::test_true_hand_to_tube_reads_the_window_and_ignores_later_samples
+1.94s call     tests/test_c_oracle_tip.py::test_1_the_two_plans_differ_only_in_hand_to_tube_and_act_only_from_insert_start
+1.77s call     tests/test_c_oracle_tip.py::test_the_planning_grasp_must_be_the_nominal_grasp_file
+0.12s call     tests/test_c_oracle_tip.py::test_3_the_arms_differ_only_by_the_in_hand_tilt[9.0]
+0.11s call     tests/test_c_oracle_tip.py::test_3_the_arms_differ_only_by_the_in_hand_tilt[0.0]
+0.11s call     tests/test_c_oracle_tip.py::test_3_the_arms_differ_only_by_the_in_hand_tilt[17.0]
+0.10s call     tests/test_c_oracle_tip.py::test_3_the_arms_differ_only_by_the_in_hand_tilt[5.0]
+0.10s call     tests/test_c_oracle_tip.py::test_3_the_arms_differ_only_by_the_in_hand_tilt[30.0]
+0.07s call     tests/test_c_oracle_tip.py::test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[0.0]
+0.06s call     tests/test_c_oracle_tip.py::test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[30.0]
+0.06s call     tests/test_c_oracle_tip.py::test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[17.0]
+0.05s call     tests/test_c_oracle_tip.py::test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[9.0]
+0.04s call     tests/test_c_oracle_tip.py::test_2_oracle_tip_puts_the_real_tip_on_the_oracle_target[5.0]
+0.01s setup    tests/test_c_oracle_tip.py::test_1_the_two_plans_differ_only_in_hand_to_tube_and_act_only_from_insert_start
+0.01s teardown tests/test_c_oracle_tip.py::test_true_hand_to_tube_reads_the_window_and_ignores_later_samples
+
+(27 durations < 0.005s hidden.  Use -vv to show these durations.)
+14 passed in 10.51s
+pytest exit code: 0

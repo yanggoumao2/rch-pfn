@@ -1,0 +1,22 @@
+{
+  "case_id": "v5-c-fam-d-g04-c04",
+  "family": "c_align",
+  "repeat": 1,
+  "translation_uv_m": [
+    0.0,
+    0.0
+  ],
+  "rotation_uv_deg": [
+    0.0,
+    0.0
+  ],
+  "friction_static": 0.6065,
+  "friction_dynamic": 0.5035,
+  "initial_pose_seed": 424360623,
+  "tube_mass_kg": 0.06384,
+  "rotor_shift_xy_m": [
+    -0.000451683,
+    -0.000224119
+  ],
+  "rotor_turn_deg": 0.183114
+}

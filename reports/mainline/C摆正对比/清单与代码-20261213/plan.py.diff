@@ -1,0 +1,42 @@
+--- scripts/fork_repair/plan.py.orig	2026-12-13 08:03:50.000000000 -0700
++++ scripts/fork_repair/plan.py	2026-12-13 08:07:41.000000000 -0700
+@@ -11,6 +11,9 @@
+   blind        retreat and reinsert along the nominal plan
+   oracle_hole  the real hole frame; the grasp-time hand-tube calibration
+   oracle       the real hole frame and the real hand-tube transform at the fork
++  oracle_tip   (C straightening comparison, pre-registration 9fb83063 section 8.3) the real hole frame;
++               the real tube tip at the decision time, but the tube axis as the grasp calibration says
++               (tip_only_hand_to_tube): it differs from oracle only by the in-hand tilt
+   <label>      a checkpoint's most probable joint hypothesis at the fork: its hole pose gives the
+                hole frame, its tube pose with the measured hand pose the hand-tube transform
+ Writes cases/<case>-fork-<strategy>.json (the original case, renamed) and .repair.json, appends
+@@ -20,6 +23,7 @@
+ 
+ import argparse
+ import json
++import sys
+ from pathlib import Path
+ 
+ import numpy as np
+@@ -40,6 +44,9 @@
+ from rch_pfn.losses import scales
+ from rch_pfn.runner import build_model, evaluation_sample, load_checkpoint
+ 
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++from oracle_tip import tip_only_hand_to_tube, true_hand_to_tube  # noqa: E402  (numpy/scipy only)
++
+ SLIP_LIMIT_M = 0.003  # protocol success limit on held slip
+ SEED_PAIRS = ("-pair-prefix", "-pair-direction")
+ 
+@@ -90,6 +97,11 @@
+     plan = {"strategy": strategy, "fork_time_s": fork}
+     if strategy == "blind":
+         return plan
++    if strategy == "oracle_tip":
++        nominal = np.asarray(motion["hand_error"]["believed_hand_to_tube"], dtype=float)
++        plan["hole_correction_world"] = "true"
++        plan["hand_to_tube"] = tip_only_hand_to_tube(true_hand_to_tube(motion, fork), nominal).tolist()
++        return plan
+     if strategy in ("oracle", "oracle_hole"):
+         plan["hole_correction_world"] = "true"
+         if strategy == "oracle":

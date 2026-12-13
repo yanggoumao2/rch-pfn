@@ -1,0 +1,1150 @@
+{
+  "meta": {
+    "preregistration": "reports/mainline/C\u6446\u6b63\u5bf9\u6bd4/\u9884\u767b\u8bb0-20261213 (9fb83063), section 1; seed by amendment 2",
+    "seed": 2548737385,
+    "seed_text": "rch-pfn C tip-vs-upright 6014eff",
+    "per_family": 6,
+    "prepared_stage": "/work/artifacts/geometry-sweep-v5-20261213/v5sw-c0200/prepared.usda",
+    "manifest": "/home/yxy/data/projects/rch-pfn/data/system-groups-v5ae-20261213",
+    "dedupe_sources": [
+      {
+        "source": "/home/yxy/data/projects/rch-pfn/data/system-groups-v5ae-20261213 (train, validation)",
+        "seeds": 450,
+        "files": 1,
+        "sha256": "4ebacf5f21175dbd816568cdba456730d11634577660e710f2cf122b116f3984"
+      },
+      {
+        "source": "/home/yxy/data/projects/rch-pfn/data/system-groups-v5aedev-20261213",
+        "seeds": 30,
+        "files": 1,
+        "sha256": "4242c83908dfc90e695cbd0aa09544a5ef11ece784e9b593a1bd581f0973b78c"
+      },
+      {
+        "source": "/home/yxy/data/projects/rch-pfn/data/system-groups-v5dev-20261213",
+        "seeds": 45,
+        "files": 1,
+        "sha256": "4e1caa1bda357eab0e0401fb93d61240bb293ce4626fa508d838a8e728b94074"
+      },
+      {
+        "source": "/home/yxy/data/projects/rch-pfn/data/gap-sweep-v5-main-open-20261213",
+        "seeds": 48,
+        "files": 1,
+        "sha256": "2048476c46532d0869402b1b74c8c28947013d6a84dd20e2ba5e3b7506223322"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/fork-repair-e5-20261205",
+        "seeds": 140,
+        "files": 140,
+        "sha256": "342c4776d2038255f0cca585fdfbeec6166aa3cd92584d3cb010766349077e8e"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/p-layer-v3-e5-20261207",
+        "seeds": 240,
+        "files": 240,
+        "sha256": "a70290f867b93581fbf12e6ddb9baa61a7111a0cf42d824bf4b7ccc34dae3519"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/p-layer-v3-e5lat-20261209",
+        "seeds": 120,
+        "files": 120,
+        "sha256": "9360dfebc9e7c2c99f07c9025fe304d3f78e494f07c0f738b5895582c806500e"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/p-layer-v3-e5r5-20261208",
+        "seeds": 300,
+        "files": 300,
+        "sha256": "661a7090b3df4cb69dc9e46ff7504c12711710bf988355fa766ee851b183df0a"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/p-layer-v3-e5pre-new78-20261209",
+        "seeds": 308,
+        "files": 308,
+        "sha256": "eac5b88e7601133985cd88ba4c758714feecdfe15a4b13ec83b001e6bfc6176f"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/p-layer-v3-e5pre-same60-20261209",
+        "seeds": 180,
+        "files": 180,
+        "sha256": "3498ba87c4f69378426e26b4cc0d3d83ce1c4e7ef122db9a353545790770630c"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/p-layer-v6pre-ding-20261213",
+        "seeds": 12,
+        "files": 12,
+        "sha256": "ec9ee388e7a3a4314700fb7c51f0c50f9a1a4c94a4cd877e8eb3e3dce6dcf053"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/p-layer-gripsmoke-G0-20261213",
+        "seeds": 3,
+        "files": 3,
+        "sha256": "24f6df577bad605d615b11695caa412cc4b56ae0a124b5ea358a73adf747e464"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/p-layer-gripsmoke-G1-20261213",
+        "seeds": 3,
+        "files": 3,
+        "sha256": "24f6df577bad605d615b11695caa412cc4b56ae0a124b5ea358a73adf747e464"
+      },
+      {
+        "source": "/home/yxy/data/projects/labutopia-20261021/artifacts/p-layer-gripsmoke-G2-20261213",
+        "seeds": 3,
+        "files": 3,
+        "sha256": "24f6df577bad605d615b11695caa412cc4b56ae0a124b5ea358a73adf747e464"
+      }
+    ],
+    "draws": 30,
+    "discarded": []
+  },
+  "episodes": [
+    {
+      "episode_id": "v5-c-fam-A-g01-c01",
+      "system_group_id": "v5-fam-A-g01",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-A",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1673214676,
+      "latent": {
+        "rotor_turn_deg": 0.705014,
+        "rotor_shift_mm": [
+          0.832135,
+          -0.346945
+        ],
+        "friction_scale": 0.904051534401882,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.041185,
+            0.288351
+          ],
+          "B": [
+            -1.210028,
+            0.701
+          ],
+          "C": [
+            -0.520115,
+            0.690789
+          ]
+        }
+      },
+      "case_sha256": "51efb49221cf8fcab0d37082a4456a86741ab82f39a71d6f8f4e53a11cd5ba6d"
+    },
+    {
+      "episode_id": "v5-c-fam-A-g02-c02",
+      "system_group_id": "v5-fam-A-g02",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-A",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 2008323821,
+      "latent": {
+        "rotor_turn_deg": 0.165198,
+        "rotor_shift_mm": [
+          -0.481939,
+          0.347648
+        ],
+        "friction_scale": 0.7739254527452897,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.695287,
+            -0.269362
+          ],
+          "B": [
+            0.131359,
+            -0.391967
+          ],
+          "C": [
+            -0.313307,
+            -0.469363
+          ]
+        }
+      },
+      "case_sha256": "bcddd2d4ee52591c7149432dfda160a587acb3d2d43eccb3206581733f8e9d7e"
+    },
+    {
+      "episode_id": "v5-c-fam-A-g03-c03",
+      "system_group_id": "v5-fam-A-g03",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-A",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1205948263,
+      "latent": {
+        "rotor_turn_deg": -0.045989,
+        "rotor_shift_mm": [
+          -0.096251,
+          0.254938
+        ],
+        "friction_scale": 0.6989606260417395,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.044045,
+            -0.205965
+          ],
+          "B": [
+            0.310336,
+            -0.08329
+          ],
+          "C": [
+            0.164507,
+            -0.204087
+          ]
+        }
+      },
+      "case_sha256": "966fc5cb270ba37b2f4152a1229e2d815355ada116beb814a13eb220d63c39c3"
+    },
+    {
+      "episode_id": "v5-c-fam-A-g05-c04",
+      "system_group_id": "v5-fam-A-g05",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-A",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 43449332,
+      "latent": {
+        "rotor_turn_deg": -0.36234,
+        "rotor_shift_mm": [
+          0.25036,
+          -0.343293
+        ],
+        "friction_scale": 0.8367352731307375,
+        "hole_offset_uv_mm": {
+          "A": [
+            0.709901,
+            0.266392
+          ],
+          "B": [
+            0.114461,
+            0.201019
+          ],
+          "C": [
+            0.395469,
+            0.333611
+          ]
+        }
+      },
+      "case_sha256": "e69d4a8bd7ec90bbf993f8959711965b73f80da97ac4a729d40fcc93b2524735"
+    },
+    {
+      "episode_id": "v5-c-fam-A-g06-c05",
+      "system_group_id": "v5-fam-A-g06",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-A",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1289823397,
+      "latent": {
+        "rotor_turn_deg": -0.174053,
+        "rotor_shift_mm": [
+          -0.04321,
+          -0.131706
+        ],
+        "friction_scale": 0.6518771378837801,
+        "hole_offset_uv_mm": {
+          "A": [
+            0.176878,
+            0.103511
+          ],
+          "B": [
+            0.0848,
+            -0.036689
+          ],
+          "C": [
+            0.094998,
+            0.048861
+          ]
+        }
+      },
+      "case_sha256": "a250621146e972f9039340816e17a7f012cdd928040bd45078cdc18c7d6407d2"
+    },
+    {
+      "episode_id": "v5-c-fam-A-g01-c06",
+      "system_group_id": "v5-fam-A-g01",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-A",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1514413636,
+      "latent": {
+        "rotor_turn_deg": 0.932311,
+        "rotor_shift_mm": [
+          -0.001889,
+          -0.024964
+        ],
+        "friction_scale": 0.7829621035078503,
+        "hole_offset_uv_mm": {
+          "A": [
+            -1.165388,
+            0.050175
+          ],
+          "B": [
+            -1.18901,
+            0.02881
+          ],
+          "C": [
+            -1.182661,
+            0.043456
+          ]
+        }
+      },
+      "case_sha256": "b0dbb3f2ea5c82dcf48905368cda7f78a5f7dccbffb045920c0f06e7f2a624fd"
+    },
+    {
+      "episode_id": "v5-c-fam-B-g01-c01",
+      "system_group_id": "v5-fam-B-g01",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-B",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 737389837,
+      "latent": {
+        "rotor_turn_deg": 0.423095,
+        "rotor_shift_mm": [
+          -0.007654,
+          0.782793
+        ],
+        "friction_scale": 0.5682004374130833,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.552084,
+            -0.622229
+          ],
+          "B": [
+            0.254152,
+            -0.007575
+          ],
+          "C": [
+            0.008167,
+            -0.450176
+          ]
+        }
+      },
+      "case_sha256": "b1765a4ff6a2409f9839d3a9e8b0a9505fc2f19d89ca55ad3327ae004bf1377a"
+    },
+    {
+      "episode_id": "v5-c-fam-B-g02-c02",
+      "system_group_id": "v5-fam-B-g02",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-B",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 61883737,
+      "latent": {
+        "rotor_turn_deg": -0.52136,
+        "rotor_shift_mm": [
+          0.003786,
+          -0.366134
+        ],
+        "friction_scale": 0.8281841182201055,
+        "hole_offset_uv_mm": {
+          "A": [
+            0.662468,
+            0.286449
+          ],
+          "B": [
+            0.285168,
+            -0.000871
+          ],
+          "C": [
+            0.400366,
+            0.206094
+          ]
+        }
+      },
+      "case_sha256": "2d7fbdaa6209f5d946772aa76411d2148b3751466138ca4fb091c0aed551ede6"
+    },
+    {
+      "episode_id": "v5-c-fam-B-g04-c03",
+      "system_group_id": "v5-fam-B-g04",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-B",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 825018038,
+      "latent": {
+        "rotor_turn_deg": 0.604175,
+        "rotor_shift_mm": [
+          0.394578,
+          0.237508
+        ],
+        "friction_scale": 0.8887695977482677,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.364791,
+            -0.181311
+          ],
+          "B": [
+            -0.508818,
+            0.333276
+          ],
+          "C": [
+            -0.305254,
+            0.100148
+          ]
+        }
+      },
+      "case_sha256": "fcad8ac8ea7f71d6c073ed267b6024f62f15dba3c59080ad5e9fffdaaf411632"
+    },
+    {
+      "episode_id": "v5-c-fam-B-g05-c04",
+      "system_group_id": "v5-fam-B-g05",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-B",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1900941412,
+      "latent": {
+        "rotor_turn_deg": -0.958977,
+        "rotor_shift_mm": [
+          0.267222,
+          -0.295039
+        ],
+        "friction_scale": 0.7644392640099192,
+        "hole_offset_uv_mm": {
+          "A": [
+            1.471008,
+            0.219748
+          ],
+          "B": [
+            0.908293,
+            0.206594
+          ],
+          "C": [
+            1.186288,
+            0.307586
+          ]
+        }
+      },
+      "case_sha256": "fcc4e9adcaa7b02f0cd57e294161dd17634a854fb98ca9b0f32a330862fc4bfa"
+    },
+    {
+      "episode_id": "v5-c-fam-B-g07-c05",
+      "system_group_id": "v5-fam-B-g07",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-B",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 403120113,
+      "latent": {
+        "rotor_turn_deg": 0.666143,
+        "rotor_shift_mm": [
+          0.689083,
+          0.495314
+        ],
+        "friction_scale": 0.8152429026728626,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.153018,
+            -0.392862
+          ],
+          "B": [
+            -0.322366,
+            0.569689
+          ],
+          "C": [
+            0.008378,
+            0.116827
+          ]
+        }
+      },
+      "case_sha256": "cfb76416d7f5139cb508853c9183676ea89d47abae295087bbccf9f1021d3b6a"
+    },
+    {
+      "episode_id": "v5-c-fam-B-g01-c06",
+      "system_group_id": "v5-fam-B-g01",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-B",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1681948162,
+      "latent": {
+        "rotor_turn_deg": 0.388984,
+        "rotor_shift_mm": [
+          0.61847,
+          -0.281595
+        ],
+        "friction_scale": 0.5818386381196434,
+        "hole_offset_uv_mm": {
+          "A": [
+            0.138407,
+            0.228388
+          ],
+          "B": [
+            -0.754533,
+            0.516255
+          ],
+          "C": [
+            -0.234472,
+            0.522143
+          ]
+        }
+      },
+      "case_sha256": "0700474007927cd71df6fd9c2d41e3bafb6c887a5c8cd73f2bfabc1f8de845b0"
+    },
+    {
+      "episode_id": "v5-c-fam-C-g02-c01",
+      "system_group_id": "v5-fam-C-g02",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-C",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1994615491,
+      "latent": {
+        "rotor_turn_deg": 0.333814,
+        "rotor_shift_mm": [
+          -0.442972,
+          -0.81879
+        ],
+        "friction_scale": 0.8843117039524859,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.842867,
+            0.679529
+          ],
+          "B": [
+            -1.244577,
+            -0.336187
+          ],
+          "C": [
+            -1.303384,
+            0.239072
+          ]
+        }
+      },
+      "case_sha256": "2ec9d7254867b35e78a0ba8335cdc08ea5ef12fa426b587367fb0a7cd5c4fd45"
+    },
+    {
+      "episode_id": "v5-c-fam-C-g03-c02",
+      "system_group_id": "v5-fam-C-g03",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-C",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 664121665,
+      "latent": {
+        "rotor_turn_deg": -0.839069,
+        "rotor_shift_mm": [
+          0.193243,
+          -0.368954
+        ],
+        "friction_scale": 0.9116411437449634,
+        "hole_offset_uv_mm": {
+          "A": [
+            1.248786,
+            0.281808
+          ],
+          "B": [
+            0.683091,
+            0.148864
+          ],
+          "C": [
+            0.931952,
+            0.310251
+          ]
+        }
+      },
+      "case_sha256": "483747742c56a20d589e3bd0e5efe04b39002c2bf3dafcca4b6ea33e7b11350b"
+    },
+    {
+      "episode_id": "v5-c-fam-C-g04-c03",
+      "system_group_id": "v5-fam-C-g04",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-C",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 574056921,
+      "latent": {
+        "rotor_turn_deg": -0.518176,
+        "rotor_shift_mm": [
+          0.607235,
+          -0.252556
+        ],
+        "friction_scale": 0.8605746885357418,
+        "hole_offset_uv_mm": {
+          "A": [
+            1.259473,
+            0.184439
+          ],
+          "B": [
+            0.407165,
+            0.486054
+          ],
+          "C": [
+            0.910425,
+            0.478251
+          ]
+        }
+      },
+      "case_sha256": "ff44a8fc22506524d2a5025a244d77ce2aa1595b18f1b239fc8071340185b205"
+    },
+    {
+      "episode_id": "v5-c-fam-C-g05-c04",
+      "system_group_id": "v5-fam-C-g05",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-C",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 789987093,
+      "latent": {
+        "rotor_turn_deg": 0.29336,
+        "rotor_shift_mm": [
+          0.465347,
+          -0.547745
+        ],
+        "friction_scale": 0.9015636640518063,
+        "hole_offset_uv_mm": {
+          "A": [
+            0.110193,
+            0.443655
+          ],
+          "B": [
+            -0.90438,
+            0.39381
+          ],
+          "C": [
+            -0.409836,
+            0.588962
+          ]
+        }
+      },
+      "case_sha256": "cfb745b26b92c265142a3b680835e78f132093175b7c016e88862585390e2f28"
+    },
+    {
+      "episode_id": "v5-c-fam-C-g06-c05",
+      "system_group_id": "v5-fam-C-g06",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-C",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1572653040,
+      "latent": {
+        "rotor_turn_deg": -0.724523,
+        "rotor_shift_mm": [
+          -0.640252,
+          -0.265426
+        ],
+        "friction_scale": 0.6473045426765694,
+        "hole_offset_uv_mm": {
+          "A": [
+            0.270257,
+            0.213006
+          ],
+          "B": [
+            0.62636,
+            -0.526812
+          ],
+          "C": [
+            0.259178,
+            -0.216652
+          ]
+        }
+      },
+      "case_sha256": "974dcc1aac5e0bbcd2ae3a6a2e38fd5bee57c4635f9d3e42a79b7a8607aa0813"
+    },
+    {
+      "episode_id": "v5-c-fam-C-g02-c06",
+      "system_group_id": "v5-fam-C-g02",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-C",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 426823712,
+      "latent": {
+        "rotor_turn_deg": -0.220874,
+        "rotor_shift_mm": [
+          0.196433,
+          -0.381368
+        ],
+        "friction_scale": 0.7631772790376251,
+        "hole_offset_uv_mm": {
+          "A": [
+            0.480086,
+            0.300778
+          ],
+          "B": [
+            -0.1014,
+            0.160623
+          ],
+          "C": [
+            0.153513,
+            0.328265
+          ]
+        }
+      },
+      "case_sha256": "677b631c64806a48794a518271813e43c7c08ddb20858fabbf9cd8da890a6873"
+    },
+    {
+      "episode_id": "v5-c-fam-D-g01-c01",
+      "system_group_id": "v5-fam-D-g01",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-D",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 105099128,
+      "latent": {
+        "rotor_turn_deg": 0.830666,
+        "rotor_shift_mm": [
+          0.147853,
+          -0.011823
+        ],
+        "friction_scale": 0.8178935649194776,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.889073,
+            0.033027
+          ],
+          "B": [
+            -1.045915,
+            0.145869
+          ],
+          "C": [
+            -0.938646,
+            0.115764
+          ]
+        }
+      },
+      "case_sha256": "e86f566e20b3b45e7315532999313e572ee356103ed12b666c0208e2f0630c4c"
+    },
+    {
+      "episode_id": "v5-c-fam-D-g02-c02",
+      "system_group_id": "v5-fam-D-g02",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-D",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 813882650,
+      "latent": {
+        "rotor_turn_deg": 0.684698,
+        "rotor_shift_mm": [
+          0.268742,
+          -0.444963
+        ],
+        "friction_scale": 0.7212866778878468,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.577079,
+            0.376403
+          ],
+          "B": [
+            -1.29426,
+            0.245571
+          ],
+          "C": [
+            -0.969116,
+            0.431319
+          ]
+        }
+      },
+      "case_sha256": "e0085c9d91a70a839e4d0491ee3f30894cd2e77d77ecf6f76cd6a98d2d852802"
+    },
+    {
+      "episode_id": "v5-c-fam-D-g03-c03",
+      "system_group_id": "v5-fam-D-g03",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-D",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 173385500,
+      "latent": {
+        "rotor_turn_deg": 0.908849,
+        "rotor_shift_mm": [
+          0.875605,
+          0.059498
+        ],
+        "friction_scale": 0.8354282752540987,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.260535,
+            -0.03381
+          ],
+          "B": [
+            -1.05722,
+            0.7372
+          ],
+          "C": [
+            -0.461773,
+            0.485366
+          ]
+        }
+      },
+      "case_sha256": "c277b1a6e6970f0f1f4ef98312e9ec09a67dd3029d2f6a9d1ec0fb3508d208bb"
+    },
+    {
+      "episode_id": "v5-c-fam-D-g04-c04",
+      "system_group_id": "v5-fam-D-g04",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-D",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 424360623,
+      "latent": {
+        "rotor_turn_deg": 0.183114,
+        "rotor_shift_mm": [
+          -0.451683,
+          -0.224119
+        ],
+        "friction_scale": 0.6594153640720009,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.675641,
+            0.193727
+          ],
+          "B": [
+            -0.462036,
+            -0.357444
+          ],
+          "C": [
+            -0.709742,
+            -0.117698
+          ]
+        }
+      },
+      "case_sha256": "d2a1beb41deb63647c3351bd588fa02204a381a30b7791b9a739aa3c8999a5d0"
+    },
+    {
+      "episode_id": "v5-c-fam-D-g06-c05",
+      "system_group_id": "v5-fam-D-g06",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-D",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1199666772,
+      "latent": {
+        "rotor_turn_deg": 0.430392,
+        "rotor_shift_mm": [
+          -0.76576,
+          -0.341499
+        ],
+        "friction_scale": 0.7289342325491845,
+        "hole_offset_uv_mm": {
+          "A": [
+            -1.295997,
+            0.301279
+          ],
+          "B": [
+            -0.894618,
+            -0.602637
+          ],
+          "C": [
+            -1.326388,
+            -0.218024
+          ]
+        }
+      },
+      "case_sha256": "2473fe49fc7c47a14d353179b54280935a59d0a865bc6f57a6b579eafb4631c1"
+    },
+    {
+      "episode_id": "v5-c-fam-D-g01-c06",
+      "system_group_id": "v5-fam-D-g01",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-D",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1565525582,
+      "latent": {
+        "rotor_turn_deg": 0.24475,
+        "rotor_shift_mm": [
+          0.04464,
+          0.134275
+        ],
+        "friction_scale": 0.8927592032371515,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.263766,
+            -0.103132
+          ],
+          "B": [
+            -0.170467,
+            0.040288
+          ],
+          "C": [
+            -0.180452,
+            -0.047076
+          ]
+        }
+      },
+      "case_sha256": "e94813f4ea30a02300cc726221faf60c0b8854a3b675207d55860d6f17466c75"
+    },
+    {
+      "episode_id": "v5-c-fam-E-g01-c01",
+      "system_group_id": "v5-fam-E-g01",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-E",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 167512254,
+      "latent": {
+        "rotor_turn_deg": 0.43584,
+        "rotor_shift_mm": [
+          0.160946,
+          0.647526
+        ],
+        "friction_scale": 0.7560286546099693,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.396648,
+            -0.515078
+          ],
+          "B": [
+            0.106471,
+            0.131642
+          ],
+          "C": [
+            0.020242,
+            -0.276134
+          ]
+        }
+      },
+      "case_sha256": "16a0e96019f47d7293badbc15bf5c97a813ecc83b570541f888734e6d76840a3"
+    },
+    {
+      "episode_id": "v5-c-fam-E-g02-c02",
+      "system_group_id": "v5-fam-E-g02",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-E",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1812007884,
+      "latent": {
+        "rotor_turn_deg": 0.707953,
+        "rotor_shift_mm": [
+          -0.236364,
+          -0.232176
+        ],
+        "friction_scale": 0.7173812778392962,
+        "hole_offset_uv_mm": {
+          "A": [
+            -1.115489,
+            0.213317
+          ],
+          "B": [
+            -1.120946,
+            -0.166254
+          ],
+          "C": [
+            -1.215253,
+            0.024447
+          ]
+        }
+      },
+      "case_sha256": "c75a715d59148277efcb297c353960cecd27dfcbe114ee602d510fb5d8658b03"
+    },
+    {
+      "episode_id": "v5-c-fam-E-g03-c03",
+      "system_group_id": "v5-fam-E-g03",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-E",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1577713630,
+      "latent": {
+        "rotor_turn_deg": 0.42381,
+        "rotor_shift_mm": [
+          -0.685115,
+          0.102925
+        ],
+        "friction_scale": 0.7887243330844239,
+        "hole_offset_uv_mm": {
+          "A": [
+            -1.216299,
+            -0.060241
+          ],
+          "B": [
+            -0.440409,
+            -0.544935
+          ],
+          "C": [
+            -0.952263,
+            -0.43277
+          ]
+        }
+      },
+      "case_sha256": "a80bcc9594b79d239dcae8fd79ec266d5cc582229cf444c4757721b63c9ba944"
+    },
+    {
+      "episode_id": "v5-c-fam-E-g06-c04",
+      "system_group_id": "v5-fam-E-g06",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-E",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 352876113,
+      "latent": {
+        "rotor_turn_deg": -0.097122,
+        "rotor_shift_mm": [
+          -0.380839,
+          -0.333498
+        ],
+        "friction_scale": 0.9671270822711435,
+        "hole_offset_uv_mm": {
+          "A": [
+            -0.252603,
+            0.274238
+          ],
+          "B": [
+            -0.219976,
+            -0.30514
+          ],
+          "C": [
+            -0.384404,
+            -0.020926
+          ]
+        }
+      },
+      "case_sha256": "f96f273764ab6fc2dcbd27879d19cc9a3142fe8874513ef61c55592948d96d00"
+    },
+    {
+      "episode_id": "v5-c-fam-E-g07-c05",
+      "system_group_id": "v5-fam-E-g07",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-E",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 698502538,
+      "latent": {
+        "rotor_turn_deg": 0.69819,
+        "rotor_shift_mm": [
+          -0.3202,
+          -0.33995
+        ],
+        "friction_scale": 0.7394477335230139,
+        "hole_offset_uv_mm": {
+          "A": [
+            -1.184902,
+            0.301654
+          ],
+          "B": [
+            -1.218236,
+            -0.232715
+          ],
+          "C": [
+            -1.338177,
+            0.040063
+          ]
+        }
+      },
+      "case_sha256": "474752951804d647702b0335b4ec0e9c8afcab8d72fb51730ef59433f785af28"
+    },
+    {
+      "episode_id": "v5-c-fam-E-g01-c06",
+      "system_group_id": "v5-fam-E-g01",
+      "split": "c-align",
+      "layer": "c_align",
+      "family": "fam-E",
+      "liner_family": "sw0200",
+      "liner_inner_diameter_m": 0.02231,
+      "radial_clearance_label_mm": 0.2,
+      "pair_ids": [],
+      "initial_pose_seed": 1867654452,
+      "latent": {
+        "rotor_turn_deg": 0.246609,
+        "rotor_shift_mm": [
+          0.587204,
+          -0.005602
+        ],
+        "friction_scale": 0.9882252678183556,
+        "hole_offset_uv_mm": {
+          "A": [
+            0.279241,
+            0.001168
+          ],
+          "B": [
+            -0.301468,
+            0.482131
+          ],
+          "C": [
+            0.111842,
+            0.339084
+          ]
+        }
+      },
+      "case_sha256": "c7ac06a93a52e9a8c54744cacc7768e695aaeca0daa68d534dc1628b1ef40516"
+    }
+  ]
+}
