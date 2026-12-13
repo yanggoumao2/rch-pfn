@@ -33,3 +33,7 @@ reviewer，HP 12-14 约 01:15。只读。一次列全。
 - 两个执行提醒（不改预注册）：
   1. 让驱动不启动 loop：最省事的做法是把 logs/mainline/v4scale/LOOP_READY 改名移开（不删），驱动没有它就不加载 loop（第 2 节第 44 行）。不改运行中的脚本。由组长定、记录。
   2. diagnose 改 scale_table 时，completeness 对 loop 的格标"按止损线删除"，不计入 unregistered。我审这一版时会核。
+
+---
+## 补记 2：b92c68dc —— 可（上文不改）
+- 相对 409d779c 只在 8.8 末尾加两句：8.7 的"待填"由 8.8 填上；驱动不派 loop 的做法由 diagnose 在优先级方案里给出、Kunyu 定后执行，不改运行中的脚本 ✔。以 b92c68dc 封存。
