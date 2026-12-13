@@ -1,0 +1,67 @@
+{
+ "label": "V6 预检（丁-uv，只 small 孔位，4 档×3 重复；不作里程碑判定）",
+ "output_mode": "three_only",
+ "a": {
+  "passed_episodes": 12,
+  "episodes": 12,
+  "expected": 12,
+  "need_frac": 0.875,
+  "pass": true
+ },
+ "b": {
+  "null_windows": 8711,
+  "windows_over_thr": 0,
+  "min_windows": 64,
+  "max_frac": 0.05,
+  "pass": true
+ },
+ "c": {
+  "levels_mm": [
+   0.2,
+   0.55
+  ],
+  "hole_pos_only": null,
+  "min_per_level": 3,
+  "valid_episodes_by_level": {
+   "0.2": {
+    "episodes": 3,
+    "with_estimate": 3
+   },
+   "0.3": {
+    "episodes": 3,
+    "with_estimate": 3
+   },
+   "0.45": {
+    "episodes": 3,
+    "with_estimate": 3
+   },
+   "0.55": {
+    "episodes": 3,
+    "with_estimate": 3
+   }
+  },
+  "dropped": [],
+  "n_lo": 3,
+  "n_hi": 3,
+  "c1_dprime": false,
+  "c2_direction": true,
+  "c3_scale": false,
+  "note": null,
+  "geom_low_level_episodes_with_2plus_zero_lines": 0,
+  "pass": false,
+  "verdict": "不过"
+ },
+ "d": {
+  "truth_contact_strokes": 538,
+  "detected_in_tolerance": 497,
+  "baseline_touched_counted_as_miss": 0,
+  "need": 0.9,
+  "tol_s": [
+   -0.010416666666666666,
+   0.1
+  ],
+  "required": false,
+  "pass": true
+ },
+ "milestone_pass": false
+}

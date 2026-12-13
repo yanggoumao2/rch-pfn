@@ -1,0 +1,12 @@
+| v5-sw-v6pre-ding-sw0200-xs1 | 0.2 | ................. | ......XXXXXXXXXXX | .X.XXXtXXXXXXXXXX | ...XXXXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0200-xs2 | 0.2 | ..............XXX | ...XXXXXXXXXXXXXX | XXXXXXXXXXXXXXXXX | ...XXXXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0200-xs3 | 0.2 | ..............XXX | ...XXXXXXXXXXXXXX | XXXXXXXXXXXXXXXXX | ...tXXtXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0300-xs1 | 0.3 | ................. | ......XXXXXXXXXXX | XtXXXXXXXXtXXXXXX | ...tXXXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0300-xs2 | 0.3 | ..............ttX | ....XXXXXXXXXXXXX | XXXtXXXXXXXXXXXXX | .tXXXXXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0300-xs3 | 0.3 | ..............tXX | ......tXXXXXXXXXX | XXXtXXtXXXXXXXXXX | ..XXXXXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0450-xs1 | 0.45 | ................. | ......tXXXXXXXXXX | XXXXXXttXXXXXXXXX | ...tXXXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0450-xs2 | 0.45 | ...............XX | ....tXXXXXXXXXXXX | XXXXXXXXXXXXXXXXX | ...XXXXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0450-xs3 | 0.45 | ...............tX | ....XXXXXXXXXXXXX | XXXXXXXXXXXXXXXXX | ....tXXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0550-xs1 | 0.55 | ................. | .......XXXXXXXXXX | XXXXXtXXXXXXXXXXX | ..tXXXXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0550-xs2 | 0.55 | ...............tX | .....tXXXXXXXXXXX | .XttXtXXXXXXXXXXX | ....XtXXXXXXXXXXX |
+| v5-sw-v6pre-ding-sw0550-xs3 | 0.55 | ...............tX | ...XXXXXXXXXXXXXX | XXXXXXXXXXXXXXXXX | ...tXXXXXXXXXXXXX |

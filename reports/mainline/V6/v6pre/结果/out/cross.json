@@ -1,0 +1,7 @@
+{
+ "gate": "G2",
+ "pass": true,
+ "issues": [],
+ "d": "compared",
+ "rule": "same per-episode (a) verdict and contact count, |median delta diff| < 0.01 N, same (b) window count and fraction, same (a)(b) verdicts, (d) rate diff < 0.01 when the judge has (d)"
+}

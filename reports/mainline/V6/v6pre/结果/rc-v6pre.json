@@ -1,0 +1,980 @@
+{
+ "rules": {
+  "sigma": 0.1,
+  "k": 5.0,
+  "m": 3,
+  "base_s": 0.1,
+  "step": 0.25,
+  "lo": 0.2,
+  "hi": 0.55,
+  "true_diff": 0.7,
+  "dprime": 2.0,
+  "scale": [
+   0.5,
+   1.5
+  ],
+  "min_per_level": 3,
+  "min_touches": 3
+ },
+ "dropped_physics_or_error": [],
+ "episodes": [
+  {
+   "episode": "v5-sw-v6pre-ding-sw0200-xs1",
+   "gap_mm": 0.2,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": ".................",
+    "A-v": "......xxxxxxxxxxx",
+    "B-u": ".x.xxx.xxxxxxxxxx",
+    "B-v": "...xxxxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.6875,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.5,
+      "B-u": 0.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.6875,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.5,
+      "B-u": 0.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.6875,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.5,
+      "B-u": 0.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.6875,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.5,
+      "B-u": 0.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0200-xs2",
+   "gap_mm": 0.2,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": "..............xxx",
+    "A-v": "...xxxxxxxxxxxxxx",
+    "B-u": "xxxxxxxxxxxxxxxxx",
+    "B-v": "...xxxxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.25,
+     "widths_by_line": {
+      "A-u": 3.5,
+      "A-v": 0.75,
+      "B-u": 0.0,
+      "B-v": 0.75
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.25,
+     "widths_by_line": {
+      "A-u": 3.5,
+      "A-v": 0.75,
+      "B-u": 0.0,
+      "B-v": 0.75
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.6666666666666667,
+     "widths_by_line": {
+      "A-u": 3.5,
+      "A-v": 0.75,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.6666666666666667,
+     "widths_by_line": {
+      "A-u": 3.5,
+      "A-v": 0.75,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0200-xs3",
+   "gap_mm": 0.2,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": "..............xxx",
+    "A-v": "...xxxxxxxxxxxxxx",
+    "B-u": "xxxxxxxxxxxxxxxxx",
+    "B-v": "....xx.xxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.3125,
+     "widths_by_line": {
+      "A-u": 3.5,
+      "A-v": 0.75,
+      "B-u": 0.0,
+      "B-v": 1.0
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.3125,
+     "widths_by_line": {
+      "A-u": 3.5,
+      "A-v": 0.75,
+      "B-u": 0.0,
+      "B-v": 1.0
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 3.5,
+      "A-v": 0.75,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 3.5,
+      "A-v": 0.75,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0300-xs1",
+   "gap_mm": 0.3,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": ".................",
+    "A-v": "......xxxxxxxxxxx",
+    "B-u": "x.xxxxxxxx.xxxxxx",
+    "B-v": "....xxxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.5,
+      "B-u": 0.25,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.5,
+      "B-u": 0.25,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.5,
+      "B-u": 0.25,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.5,
+      "B-u": 0.25,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0300-xs2",
+   "gap_mm": 0.3,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": "................x",
+    "A-v": "....xxxxxxxxxxxxx",
+    "B-u": "xxx.xxxxxxxxxxxxx",
+    "B-v": "..xxxxxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.4375,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.0,
+      "B-u": 0.25,
+      "B-v": 0.5
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.4375,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.0,
+      "B-u": 0.25,
+      "B-v": 0.5
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.4375,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.0,
+      "B-u": 0.25,
+      "B-v": 0.5
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.4375,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.0,
+      "B-u": 0.25,
+      "B-v": 0.5
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0300-xs3",
+   "gap_mm": 0.3,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": "...............xx",
+    "A-v": ".......xxxxxxxxxx",
+    "B-u": "xxx.xx.xxxxxxxxxx",
+    "B-v": "..xxxxxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.5625,
+     "widths_by_line": {
+      "A-u": 3.75,
+      "A-v": 1.75,
+      "B-u": 0.25,
+      "B-v": 0.5
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.5625,
+     "widths_by_line": {
+      "A-u": 3.75,
+      "A-v": 1.75,
+      "B-u": 0.25,
+      "B-v": 0.5
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.5625,
+     "widths_by_line": {
+      "A-u": 3.75,
+      "A-v": 1.75,
+      "B-u": 0.25,
+      "B-v": 0.5
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.5625,
+     "widths_by_line": {
+      "A-u": 3.75,
+      "A-v": 1.75,
+      "B-u": 0.25,
+      "B-v": 0.5
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0450-xs1",
+   "gap_mm": 0.45,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": ".................",
+    "A-v": ".......xxxxxxxxxx",
+    "B-u": "xxxxxx..xxxxxxxxx",
+    "B-v": "....xxxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.875,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.75,
+      "B-u": 0.5,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.875,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.75,
+      "B-u": 0.5,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.875,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.75,
+      "B-u": 0.5,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.875,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.75,
+      "B-u": 0.5,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0450-xs2",
+   "gap_mm": 0.45,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": "...............xx",
+    "A-v": ".....xxxxxxxxxxxx",
+    "B-u": "xxxxxxxxxxxxxxxxx",
+    "B-v": "...xxxxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.4375,
+     "widths_by_line": {
+      "A-u": 3.75,
+      "A-v": 1.25,
+      "B-u": 0.0,
+      "B-v": 0.75
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.4375,
+     "widths_by_line": {
+      "A-u": 3.75,
+      "A-v": 1.25,
+      "B-u": 0.0,
+      "B-v": 0.75
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.9166666666666667,
+     "widths_by_line": {
+      "A-u": 3.75,
+      "A-v": 1.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.9166666666666667,
+     "widths_by_line": {
+      "A-u": 3.75,
+      "A-v": 1.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0450-xs3",
+   "gap_mm": 0.45,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": "................x",
+    "A-v": "....xxxxxxxxxxxxx",
+    "B-u": "xxxxxxxxxxxxxxxxx",
+    "B-v": ".....xxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.5625,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.0,
+      "B-u": 0.0,
+      "B-v": 1.25
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.5625,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.0,
+      "B-u": 0.0,
+      "B-v": 1.25
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 2.0833333333333335,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.0,
+      "B-v": 1.25
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 2.0833333333333335,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.0,
+      "B-v": 1.25
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0550-xs1",
+   "gap_mm": 0.55,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": ".................",
+    "A-v": ".......xxxxxxxxxx",
+    "B-u": "xxxxx.xxxxxxxxxxx",
+    "B-v": "...xxxxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.75,
+      "B-u": 0.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.75,
+      "B-u": 0.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.75,
+      "B-u": 0.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.25,
+      "A-v": 1.75,
+      "B-u": 0.25,
+      "B-v": 0.75
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0550-xs2",
+   "gap_mm": 0.55,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": "................x",
+    "A-v": "......xxxxxxxxxxx",
+    "B-u": ".x..x.xxxxxxxxxxx",
+    "B-v": "....x.xxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.5,
+      "B-u": 0.5,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.5,
+      "B-u": 0.5,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.5,
+      "B-u": 0.5,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.75,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 1.5,
+      "B-u": 0.5,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0550-xs3",
+   "gap_mm": 0.55,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "physics_ok": null,
+   "baseline_touched": 0,
+   "touches_by_line": {
+    "A-u": 17,
+    "A-v": 17,
+    "B-u": 17,
+    "B-v": 17
+   },
+   "states_by_line": {
+    "A-u": "................x",
+    "A-v": "...xxxxxxxxxxxxxx",
+    "B-u": "xxxxxxxxxxxxxxxxx",
+    "B-v": "....xxxxxxxxxxxxx"
+   },
+   "readings": {
+    "zero+contact": {
+     "width_mm": 1.4375,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 0.75,
+      "B-u": 0.0,
+      "B-v": 1.0
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "zero+exclude": {
+     "width_mm": 1.4375,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 0.75,
+      "B-u": 0.0,
+      "B-v": 1.0
+     },
+     "zero_lines": 1,
+     "missing_touch_cuts": 0
+    },
+    "none+contact": {
+     "width_mm": 1.9166666666666667,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 0.75,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    },
+    "none+exclude": {
+     "width_mm": 1.9166666666666667,
+     "widths_by_line": {
+      "A-u": 4.0,
+      "A-v": 0.75,
+      "B-v": 1.0
+     },
+     "zero_lines": 0,
+     "missing_touch_cuts": 0
+    }
+   }
+  }
+ ],
+ "readings": {
+  "zero+contact": {
+   "n_lo": 3,
+   "n_hi": 3,
+   "mean_lo": 1.4166666666666667,
+   "mean_hi": 1.6458333333333333,
+   "diff_mm": 0.22916666666666652,
+   "pooled_sd": 0.2104063528825433,
+   "dprime": 1.0891622972743409,
+   "diff_by_hole_pos": {
+    "v5-fam-C-g03-e13": 0.22916666666666652
+   },
+   "c1_dprime": false,
+   "c2_direction": true,
+   "c3_scale": false,
+   "pass_": false,
+   "geom_lo_eps_2plus_zero_lines": 0,
+   "level_means_report_only": {
+    "0.2": 1.4166666666666667,
+    "0.3": 1.5833333333333333,
+    "0.45": 1.625,
+    "0.55": 1.6458333333333333
+   }
+  },
+  "zero+exclude": {
+   "n_lo": 3,
+   "n_hi": 3,
+   "mean_lo": 1.4166666666666667,
+   "mean_hi": 1.6458333333333333,
+   "diff_mm": 0.22916666666666652,
+   "pooled_sd": 0.2104063528825433,
+   "dprime": 1.0891622972743409,
+   "diff_by_hole_pos": {
+    "v5-fam-C-g03-e13": 0.22916666666666652
+   },
+   "c1_dprime": false,
+   "c2_direction": true,
+   "c3_scale": false,
+   "pass_": false,
+   "geom_lo_eps_2plus_zero_lines": 0,
+   "level_means_report_only": {
+    "0.2": 1.4166666666666667,
+    "0.3": 1.5833333333333333,
+    "0.45": 1.625,
+    "0.55": 1.6458333333333333
+   }
+  },
+  "none+contact": {
+   "n_lo": 3,
+   "n_hi": 3,
+   "mean_lo": 1.701388888888889,
+   "mean_hi": 1.8055555555555556,
+   "diff_mm": 0.10416666666666652,
+   "pooled_sd": 0.07463258770904403,
+   "dprime": 1.395726315597704,
+   "diff_by_hole_pos": {
+    "v5-fam-C-g03-e13": 0.10416666666666652
+   },
+   "c1_dprime": false,
+   "c2_direction": true,
+   "c3_scale": false,
+   "pass_": false,
+   "geom_lo_eps_2plus_zero_lines": 0,
+   "level_means_report_only": {
+    "0.2": 1.701388888888889,
+    "0.3": 1.5833333333333333,
+    "0.45": 1.9583333333333333,
+    "0.55": 1.8055555555555556
+   }
+  },
+  "none+exclude": {
+   "n_lo": 3,
+   "n_hi": 3,
+   "mean_lo": 1.701388888888889,
+   "mean_hi": 1.8055555555555556,
+   "diff_mm": 0.10416666666666652,
+   "pooled_sd": 0.07463258770904403,
+   "dprime": 1.395726315597704,
+   "diff_by_hole_pos": {
+    "v5-fam-C-g03-e13": 0.10416666666666652
+   },
+   "c1_dprime": false,
+   "c2_direction": true,
+   "c3_scale": false,
+   "pass_": false,
+   "geom_lo_eps_2plus_zero_lines": 0,
+   "level_means_report_only": {
+    "0.2": 1.701388888888889,
+    "0.3": 1.5833333333333333,
+    "0.45": 1.9583333333333333,
+    "0.55": 1.8055555555555556
+   }
+  }
+ },
+ "valid_episodes_by_level": {
+  "0.2": 3,
+  "0.3": 3,
+  "0.45": 3,
+  "0.55": 3
+ },
+ "bt_total": 0,
+ "flags": {
+  "zero+contact": false,
+  "zero+exclude": false,
+  "none+contact": false,
+  "none+exclude": false
+ },
+ "verdict": "不过（取保守）；不过的口径：zero+contact、zero+exclude、none+contact、none+exclude",
+ "vs_judge_main_reading": {
+  "n": 12,
+  "n_differ": 0,
+  "rows": [
+   {
+    "episode": "v5-sw-v6pre-ding-sw0200-xs1",
+    "mine": 1.6875,
+    "judge": 1.6875,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0200-xs2",
+    "mine": 1.25,
+    "judge": 1.25,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0200-xs3",
+    "mine": 1.3125,
+    "judge": 1.3125,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0300-xs1",
+    "mine": 1.75,
+    "judge": 1.75,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0300-xs2",
+    "mine": 1.4375,
+    "judge": 1.4375,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0300-xs3",
+    "mine": 1.5625,
+    "judge": 1.5625,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0450-xs1",
+    "mine": 1.875,
+    "judge": 1.875,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0450-xs2",
+    "mine": 1.4375,
+    "judge": 1.4375,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0450-xs3",
+    "mine": 1.5625,
+    "judge": 1.5625,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0550-xs1",
+    "mine": 1.75,
+    "judge": 1.75,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0550-xs2",
+    "mine": 1.75,
+    "judge": 1.75,
+    "same": true
+   },
+   {
+    "episode": "v5-sw-v6pre-ding-sw0550-xs3",
+    "mine": 1.4375,
+    "judge": 1.4375,
+    "same": true
+   }
+  ],
+  "judge_c_pass": false,
+  "judge_c_verdict": "不过"
+ }
+}

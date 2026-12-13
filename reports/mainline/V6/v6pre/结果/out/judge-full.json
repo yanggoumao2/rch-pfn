@@ -1,0 +1,559 @@
+{
+ "label": "V6 预检（丁-uv，只 small 孔位，4 档×3 重复；不作里程碑判定）",
+ "config": {
+  "label": "V6 预检（丁-uv，只 small 孔位，4 档×3 重复；不作里程碑判定）",
+  "mode": "milestone",
+  "output_mode": "three_only",
+  "delta_mode": "norm",
+  "sigma_n": 0.1,
+  "k_sigma": 3.0,
+  "truth_min_run": 1,
+  "baseline_s": [
+   -0.1,
+   -0.02
+  ],
+  "window_mode": "onset",
+  "win_s": 0.05,
+  "plat_s": 0.02,
+  "plat_n": 2,
+  "min_contacts": 8,
+  "a_frac": 0.875,
+  "a_expected_episodes": 12,
+  "b_max_frac": 0.05,
+  "b_min_windows": 64,
+  "null_guard_s": 0.02,
+  "detect_k": 5.0,
+  "detect_m": 3,
+  "detect_baseline_s": 0.1,
+  "c_mode": "free_width",
+  "c_step_mm": 0.25,
+  "levels_mm": [
+   0.2,
+   0.55
+  ],
+  "true_width_diff_mm": 0.7,
+  "c_dprime": 2.0,
+  "c_scale": [
+   0.5,
+   1.5
+  ],
+  "c_min_per_level": 3,
+  "c_hole_pos_only": null,
+  "c_geom_inconclusive": true,
+  "d_required": false,
+  "d_min_rate": 0.9,
+  "d_tol_s": [
+   -0.010416666666666666,
+   0.1
+  ],
+  "smoke_min_strokes": 6,
+  "smoke_strokes_per_hole": 8
+ },
+ "threshold_n": 0.30000000000000004,
+ "a": {
+  "episodes": 12,
+  "expected": 12,
+  "passed": 12,
+  "rate": 1.0,
+  "need": 0.875,
+  "pass": true
+ },
+ "b": {
+  "null_windows": 8711,
+  "frac_over_thr": 0.0,
+  "max_allowed": 0.05,
+  "min_windows": 64,
+  "abs_delta_p50_p95": [
+   0.08978726001583158,
+   0.1652409464829347
+  ],
+  "pass": true
+ },
+ "c": {
+  "levels_mm": [
+   0.2,
+   0.55
+  ],
+  "hole_pos_only": null,
+  "min_per_level": 3,
+  "valid_episodes_by_level": {
+   "0.2": {
+    "episodes": 3,
+    "with_estimate": 3
+   },
+   "0.3": {
+    "episodes": 3,
+    "with_estimate": 3
+   },
+   "0.45": {
+    "episodes": 3,
+    "with_estimate": 3
+   },
+   "0.55": {
+    "episodes": 3,
+    "with_estimate": 3
+   }
+  },
+  "dropped": [],
+  "pass": false,
+  "n_lo": 3,
+  "n_hi": 3,
+  "mean_lo": 1.4166666666666667,
+  "mean_hi": 1.6458333333333333,
+  "diff_mm": 0.22916666666666652,
+  "true_diff_mm": 0.7,
+  "pooled_sd": 0.2104063528825433,
+  "dprime": 1.0891622972743409,
+  "diff_by_hole_pos": {
+   "v5-fam-C-g03-e13": 0.22916666666666652
+  },
+  "c1_dprime": false,
+  "c2_direction": true,
+  "c3_scale": false,
+  "verdict": "不过",
+  "geom_low_level_episodes_with_2plus_zero_lines": 0,
+  "monotonic_report_only": {
+   "levels": [
+    0.2,
+    0.3,
+    0.45,
+    0.55
+   ],
+   "n": 12,
+   "level_means_mm": [
+    1.4166666666666667,
+    1.5833333333333333,
+    1.625,
+    1.6458333333333333
+   ],
+   "non_decreasing": true,
+   "slope_width_per_gap": 0.5962643678160914,
+   "spearman": 0.4497626061884103
+  }
+ },
+ "d": {
+  "truth_contact_strokes": 538,
+  "detected_in_tolerance": 497,
+  "baseline_touched_counted_as_miss": 0,
+  "rate": 0.9237918215613383,
+  "need": 0.9,
+  "tol_s": [
+   -0.010416666666666666,
+   0.1
+  ],
+  "required": false,
+  "pass": true
+ },
+ "smoke": null,
+ "milestone_pass": false,
+ "episodes": [
+  {
+   "episode": "v5-sw-v6pre-ding-sw0200-xs1",
+   "gap_mm": 0.2,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 40,
+   "invalid": 0,
+   "median_delta_n": 0.8588592120524924,
+   "a_pass": true,
+   "width_mm": 1.6875,
+   "widths_by_line": {
+    "A-u": 4.25,
+    "A-v": 1.5,
+    "B-u": 0.25,
+    "B-v": 0.75
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 39,
+   "detect_strokes": 40,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 0,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0200-xs2",
+   "gap_mm": 0.2,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 48,
+   "invalid": 0,
+   "median_delta_n": 0.7973454980086436,
+   "a_pass": true,
+   "width_mm": 1.25,
+   "widths_by_line": {
+    "A-u": 3.5,
+    "A-v": 0.75,
+    "B-u": 0.0,
+    "B-v": 0.75
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 47,
+   "detect_strokes": 48,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 1,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0200-xs3",
+   "gap_mm": 0.2,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 48,
+   "invalid": 0,
+   "median_delta_n": 0.854603390378279,
+   "a_pass": true,
+   "width_mm": 1.3125,
+   "widths_by_line": {
+    "A-u": 3.5,
+    "A-v": 0.75,
+    "B-u": 0.0,
+    "B-v": 1.0
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 46,
+   "detect_strokes": 48,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 1,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0300-xs1",
+   "gap_mm": 0.3,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 42,
+   "invalid": 0,
+   "median_delta_n": 0.8068499009438351,
+   "a_pass": true,
+   "width_mm": 1.75,
+   "widths_by_line": {
+    "A-u": 4.25,
+    "A-v": 1.5,
+    "B-u": 0.25,
+    "B-v": 1.0
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 38,
+   "detect_strokes": 42,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 0,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0300-xs2",
+   "gap_mm": 0.3,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 49,
+   "invalid": 0,
+   "median_delta_n": 0.761448424464667,
+   "a_pass": true,
+   "width_mm": 1.4375,
+   "widths_by_line": {
+    "A-u": 4.0,
+    "A-v": 1.0,
+    "B-u": 0.25,
+    "B-v": 0.5
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 44,
+   "detect_strokes": 49,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 0,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0300-xs3",
+   "gap_mm": 0.3,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 46,
+   "invalid": 0,
+   "median_delta_n": 0.7625747700103536,
+   "a_pass": true,
+   "width_mm": 1.5625,
+   "widths_by_line": {
+    "A-u": 3.75,
+    "A-v": 1.75,
+    "B-u": 0.25,
+    "B-v": 0.5
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 41,
+   "detect_strokes": 46,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 0,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0450-xs1",
+   "gap_mm": 0.45,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 42,
+   "invalid": 0,
+   "median_delta_n": 0.8170393271233695,
+   "a_pass": true,
+   "width_mm": 1.875,
+   "widths_by_line": {
+    "A-u": 4.25,
+    "A-v": 1.75,
+    "B-u": 0.5,
+    "B-v": 1.0
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 37,
+   "detect_strokes": 42,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 0,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0450-xs2",
+   "gap_mm": 0.45,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 46,
+   "invalid": 0,
+   "median_delta_n": 0.7946690861075885,
+   "a_pass": true,
+   "width_mm": 1.4375,
+   "widths_by_line": {
+    "A-u": 3.75,
+    "A-v": 1.25,
+    "B-u": 0.0,
+    "B-v": 0.75
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 45,
+   "detect_strokes": 46,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 1,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0450-xs3",
+   "gap_mm": 0.45,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 45,
+   "invalid": 0,
+   "median_delta_n": 0.7670359765992003,
+   "a_pass": true,
+   "width_mm": 1.5625,
+   "widths_by_line": {
+    "A-u": 4.0,
+    "A-v": 1.0,
+    "B-u": 0.0,
+    "B-v": 1.25
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 42,
+   "detect_strokes": 45,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 1,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0550-xs1",
+   "gap_mm": 0.55,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 42,
+   "invalid": 0,
+   "median_delta_n": 0.7458260967108232,
+   "a_pass": true,
+   "width_mm": 1.75,
+   "widths_by_line": {
+    "A-u": 4.25,
+    "A-v": 1.75,
+    "B-u": 0.25,
+    "B-v": 0.75
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 37,
+   "detect_strokes": 42,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 0,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0550-xs2",
+   "gap_mm": 0.55,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 43,
+   "invalid": 0,
+   "median_delta_n": 0.7363476600915406,
+   "a_pass": true,
+   "width_mm": 1.75,
+   "widths_by_line": {
+    "A-u": 4.0,
+    "A-v": 1.5,
+    "B-u": 0.5,
+    "B-v": 1.0
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 37,
+   "detect_strokes": 43,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 0,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  },
+  {
+   "episode": "v5-sw-v6pre-ding-sw0550-xs3",
+   "gap_mm": 0.55,
+   "hole_pos": "v5-fam-C-g03-e13",
+   "contacts": 47,
+   "invalid": 0,
+   "median_delta_n": 0.7711144860548795,
+   "a_pass": true,
+   "width_mm": 1.4375,
+   "widths_by_line": {
+    "A-u": 4.0,
+    "A-v": 0.75,
+    "B-u": 0.0,
+    "B-v": 1.0
+   },
+   "no_width": [],
+   "no_estimate_reason": null,
+   "detect_hits": 44,
+   "detect_strokes": 47,
+   "detect_baseline_touched": 0,
+   "free_width_baseline_touched_as_contact": 0,
+   "zero_width_lines": 1,
+   "smoke": {
+    "A": [
+     34,
+     0
+    ],
+    "B": [
+     34,
+     0
+    ]
+   },
+   "physics_ok": null
+  }
+ ]
+}
