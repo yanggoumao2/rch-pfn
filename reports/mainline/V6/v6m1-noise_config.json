@@ -1,0 +1,33 @@
+{
+  "protocol": "v6-force-noise",
+  "version": 1,
+  "written": "design2, HP 2026-12-13, before any V6 data; to be committed by the lead before the first V6 episode (reviewer2 N3)",
+  "channel": "wrist-equivalent force F_ws (see V6-里程碑1-判据-第2版.md section 3): net external load the tube passes to the hand, world frame, 3 axes",
+  "sensor_model": "Robotiq FT 300 (wrist six-axis force/torque sensor)",
+  "main": {
+    "sigma_n_per_axis": 0.1,
+    "distribution": "iid Gaussian white noise, independent per axis and per sensor sample",
+    "sensor_rate_hz": 96,
+    "sensor_rate_note": "every 5th 480 Hz physics step (FT 300 streams at 100 Hz; 96 Hz is the nearest divisor of 480 at or below 100); the controller holds the latest sample (zero-order hold)",
+    "seed": "numpy default_rng([20261213, crc32(episode_id), 1])",
+    "same_array_for_controller_and_judge": true,
+    "threshold_unit": "per-sample sigma (absolute 3 sigma = 0.30 N), not the sigma of a window mean (diagnose2 1.2(i): covers unmodelled coloured noise)"
+  },
+  "report_only": {
+    "sigma_0.06": {"sigma_n_per_axis": 0.06, "why": "arXiv 2408.11688 Franka joint-torque force estimate 40-60 mN (no end effector, during motion; optimistic, reviewer2 A3)"},
+    "heavy_x3": {"sigma_n_per_axis": 0.3, "why": "stress tier (reviewer2 N7): if main passes and this fails, write 'holds with a good force sensor', not 'representative of practice'"}
+  },
+  "drift": {
+    "main": "not added",
+    "why": "every delta is taken against a baseline 0.02-0.10 s before the contact in the same stroke; during a stroke the hand only translates (no reorientation), so the pose-dependent gravity-compensation drift that 2408.11688 reports for the Franka joint-torque estimate does not arise in a wrist sensor reading over 0.1 s; slow thermal drift is constant over 0.1 s. Limitation written in the paper: static-spec noise, no vibration, no filter delay"
+  },
+  "sources": [
+    {"what": "Robotiq FT 300 Force Torque Sensor product sheet, Updated August 2018", "url": "https://blog.robotiq.com/hubfs/Product-sheets/Product-sheet-FT300-EN.pdf",
+     "pdf_sha256_prefix": "2199eb83", "quote": "Signal noise 0.1 N (Fx Fy Fz) 0.005 Nm (Mx My) 0.003 Nm (Mz); Recommended threshold for contact detection 1 N; Data output rate (data stream mode) 100 Hz", "checked": "original PDF read (design2)"},
+    {"what": "FAQ: Robotiq FT 300, Version of 2017-11", "url": "https://blog.robotiq.com/hubfs/FT%20300%20FAQ.pdf",
+     "pdf_sha256_prefix": "ff5ba897", "quote": "Sensor signal noise 0.1 N; recommended minimum threshold for contact in robot static state 1 N", "checked": "original PDF read (design2)"},
+    {"what": "definition 'standard deviation of the signal over 1 s'", "url": "Robotiq FT sensor instruction manual, Specifications page (assets.robotiq.com)",
+     "checked": "NOT read (host did not resolve); if 0.1 N is a band rather than a standard deviation, sigma = 0.1 N overstates the noise (conservative)"},
+    {"what": "Franka official datasheets have no force-noise entry", "checked": "Panda Technical Data Mai 2018 (sha 1ff63155) and FR3 Datasheet R02212 1.3 2025/06 (sha 715e773d) read: no force noise / resolution row"}
+  ]
+}
