@@ -1,0 +1,22 @@
+{
+ "_note": "design3 v6pre extract config for diagnose2 v6_force_extract.py (追加2 B, D.6). Same file for the precheck layer and the twin layer (G1/G2).",
+ "stroke_phases": [
+  "probe_descend"
+ ],
+ "retreat_phase": "probe_retreat",
+ "extend_to_retreat": true,
+ "pre_s": 0.15,
+ "force_source": "ws_oracle",
+ "every": 5,
+ "truth_min_steps": 3,
+ "tube_mass_kg": 0.055,
+ "hand_mass_kg": 0.0,
+ "hand_mass_path": [
+  "__no_hand_mass__"
+ ],
+ "inertia": true,
+ "noise_sigma_n": 0.1,
+ "noise_seed0": 20261213,
+ "noise_seed2": 1,
+ "axis_from": "command"
+}

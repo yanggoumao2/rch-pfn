@@ -1,0 +1,198 @@
+{
+ "protocol": "v6-precheck-ding-uv",
+ "version": 1,
+ "written": "design3, HP 2026-12-13 15:2x, before any V6 data (V6-里程碑1-判据-第2版-追加2.md cb955941 section A)",
+ "purpose": "pre-check only (coordinator msg_a4ab279b / msg_be490ba1): NOT a milestone verdict; (c) fail -> skip D1, report",
+ "base_gap_sweep_config": "configs/labutopia/v5/gap_sweep_v5.json (version 3, unchanged; families, base system v5-fam-C-g03, repeat seeds)",
+ "layer": "v6pre-ding",
+ "families": [
+  "sw0200",
+  "sw0300",
+  "sw0450",
+  "sw0550"
+ ],
+ "fallback_families": [
+  "sw0200",
+  "sw0300",
+  "sw0550"
+ ],
+ "role": "small",
+ "repeats": 3,
+ "expected_seeds_by_repeat": {
+  "1": 1487061597,
+  "2": 1822560064,
+  "3": 1144797873
+ },
+ "episodes_expected": 12,
+ "fallback_episodes_expected": 9,
+ "twin_layer": "p-layer-sweep-main-open-20261213 (same seed, same in-hand start, V5 touches)",
+ "action": {
+  "name": "ding-uv open loop: per hole A and B, a u line then a v line, offsets -2..+2 mm step 0.25 mm, in this order (not shuffled)",
+  "runner_generator": "scripts/p_layer_v3/make_rotor_runner.py UNCHANGED, CLI only",
+  "touch_uv_mm": [
+   [
+    -2.0,
+    0.0
+   ],
+   [
+    -1.75,
+    0.0
+   ],
+   [
+    -1.5,
+    0.0
+   ],
+   [
+    -1.25,
+    0.0
+   ],
+   [
+    -1.0,
+    0.0
+   ],
+   [
+    -0.75,
+    0.0
+   ],
+   [
+    -0.5,
+    0.0
+   ],
+   [
+    -0.25,
+    0.0
+   ],
+   [
+    0.0,
+    0.0
+   ],
+   [
+    0.25,
+    0.0
+   ],
+   [
+    0.5,
+    0.0
+   ],
+   [
+    0.75,
+    0.0
+   ],
+   [
+    1.0,
+    0.0
+   ],
+   [
+    1.25,
+    0.0
+   ],
+   [
+    1.5,
+    0.0
+   ],
+   [
+    1.75,
+    0.0
+   ],
+   [
+    2.0,
+    0.0
+   ],
+   [
+    0.0,
+    -2.0
+   ],
+   [
+    0.0,
+    -1.75
+   ],
+   [
+    0.0,
+    -1.5
+   ],
+   [
+    0.0,
+    -1.25
+   ],
+   [
+    0.0,
+    -1.0
+   ],
+   [
+    0.0,
+    -0.75
+   ],
+   [
+    0.0,
+    -0.5
+   ],
+   [
+    0.0,
+    -0.25
+   ],
+   [
+    0.0,
+    0.0
+   ],
+   [
+    0.0,
+    0.25
+   ],
+   [
+    0.0,
+    0.5
+   ],
+   [
+    0.0,
+    0.75
+   ],
+   [
+    0.0,
+    1.0
+   ],
+   [
+    0.0,
+    1.25
+   ],
+   [
+    0.0,
+    1.5
+   ],
+   [
+    0.0,
+    1.75
+   ],
+   [
+    0.0,
+    2.0
+   ]
+  ],
+  "touches_per_hole": 34,
+  "touch_mm": 3.0,
+  "clear_mm": 3.0,
+  "holes": [
+   "A=-45",
+   "B=45"
+  ],
+  "per_touch_s": {
+   "probe_realign": 0.4,
+   "probe_descend": 0.6,
+   "probe_dwell": 0.25,
+   "probe_retreat": 0.6,
+   "source": "make_rotor_runner.py PROBE_DURATIONS_S line 408"
+  }
+ },
+ "timing_estimate": {
+  "twin_episode_sim_s": 40.7,
+  "twin_episode_wall_s": [
+   779,
+   797
+  ],
+  "twin_parallel": 22,
+  "ding_episode_sim_s": 151.7,
+  "ding_episode_wall_min_est": 49,
+  "cuda0_total_min_est_12": 60,
+  "cuda0_total_min_est_9": 58,
+  "basis": "main-open status.log 2026-12-13 04:23-05:28 (measured); wall scaled by sim time (estimate)"
+ }
+}

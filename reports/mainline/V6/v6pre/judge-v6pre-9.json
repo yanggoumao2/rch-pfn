@@ -1,0 +1,42 @@
+{
+ "delta_mode": "norm",
+ "window_mode": "onset",
+ "win_s": 0.05,
+ "plat_s": 0.02,
+ "sigma_n": 0.1,
+ "k_sigma": 3.0,
+ "truth_min_run": 1,
+ "baseline_s": [
+  -0.1,
+  -0.02
+ ],
+ "min_contacts": 8,
+ "a_frac": 0.875,
+ "a_expected_episodes": 9,
+ "b_max_frac": 0.05,
+ "b_min_windows": 64,
+ "null_guard_s": 0.02,
+ "detect_k": 5.0,
+ "detect_m": 3,
+ "detect_baseline_s": 0.1,
+ "c_mode": "free_width",
+ "c_step_mm": 0.25,
+ "levels_mm": [
+  0.2,
+  0.55
+ ],
+ "true_width_diff_mm": 0.7,
+ "c_dprime": 2.0,
+ "c_scale": [
+  0.5,
+  1.5
+ ],
+ "c_hole_pos_only": null,
+ "c_min_per_level": 3,
+ "d_min_rate": 0.9,
+ "d_tol_s": [
+  -0.010416666666666666,
+  0.1
+ ],
+ "label": "V6 预检退档（丁-uv，只 small，3 档×3 重复；不作里程碑判定）"
+}
