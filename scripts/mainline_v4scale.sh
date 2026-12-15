@@ -3,7 +3,7 @@
 # Arms twopass / onepass / loop x training systems 6 / 12 / 24 x seeds (6 systems: 5 seeds, else 3).
 # Configs: configs/labutopia/v4scale/runs/*.yaml (make_configs.py). The 24-system twopass and onepass
 # cells are the v4 runs V4-sim_force-s0..2 / V4-rounds1-s0..2 and are only evaluated here.
-#   setsid nohup bash scripts/mainline_v4scale.sh > logs/mainline/v4scale/pipeline.log 2>&1 &
+#   setsid nohup bash scripts/mainline_v4scale.sh >> logs/mainline/v4scale/pipeline.log 2>&1 &
 # Re-runnable: a run is launched once (its log marks it); a finished run has "^done" in its log;
 # a run whose log exists without a live process or "done" is reported as stale and never relaunched
 # (move its log and run directory away to retry). Evaluations with a summary.json are skipped.
@@ -35,9 +35,11 @@ LSN=$A/p-layer-v4scalenew-20261212                  # the 6 new unseen test grou
 GSN=$P/data/system-groups-v4scalenew-20261212; DSN=data/mainline-v4scalenew-sim_force
 C=configs/labutopia/v4scale; LOG=logs/mainline/v4scale; RUNS=runs/mainline
 CAP0=${CAP0:-4}; CAP1=${CAP1:-3}; MAXJOBS=${MAXJOBS:-7}; MIN_FREE_MIB=${MIN_FREE_MIB:-8000}; POLL=${POLL:-300}
-cd $P
+cd "$P" || exit 1
 mkdir -p $LOG
 say() { echo "$(date -Is) $*"; }
+exec 9>"$LOG/.scheduler.lock" || exit 1
+flock -n 9 || { say "another C4 scheduler is running"; exit 1; }
 
 # priority: the key point (6 systems) with 3 seeds first, then 12 systems, then the 4th/5th seeds
 ORDER=()
@@ -80,7 +82,7 @@ job() {  # config run device
     echo "done $(date -Is)"
   } > $log 2>&1
 }
-launch() { setsid nohup bash -c "$(declare -f job); cd $P; D=$D; LOG=$LOG; RUNS=$RUNS; job $*" < /dev/null > /dev/null 2>&1 & }
+launch() { setsid nohup bash -c "$(declare -f job); cd $P; D=$D; LOG=$LOG; RUNS=$RUNS; job $*" 9>&- < /dev/null > /dev/null 2>&1 & }
 trainings() { pgrep -fc "rch-pfn train .*--device ${1:-cuda}" || true; }
 isaac_running() { pgrep -f "p_layer_run.sh|runtime_enter.sh" > /dev/null; }
 free_mib() { nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits -i $1 | tr -d ' '; }
@@ -98,21 +100,29 @@ free_gpu() {  # prints a usable device or nothing
 }
 state() {  # pending | running | done | stale
   local r=$1
-  [[ -e $LOG/$r.log ]] || { echo pending; return; }
-  grep -q "^done" $LOG/$r.log && { echo done; return; }
   pgrep -f "rch-pfn train .*--run $RUNS/$r " > /dev/null && { echo running; return; }
+  tail -n 1 "$LOG/$r.log" 2>/dev/null | grep -Eq '^done([[:space:]]|$)' && { echo done; return; }
+  [[ -e $LOG/$r.log || -e $RUNS/$r ]] || { echo pending; return; }
   echo stale
 }
 
-evaluate() {  # run split data groups tag
-  local run=$RUNS/$1 out=$RUNS/$1/eval-$5
+evaluate() (  # run split data groups tag
+  local run=$RUNS/$1 out=$RUNS/$1/eval-$5 log=$LOG/eval-$1-$5.log
+  exec 8>"$log.lock" || exit 1
+  flock -n 8 || exit 0
   [[ -f $out/summary.json ]] && return
   # a restarted main loop must not start a second copy of an evaluation still running from before
   pgrep -f "mainline_eval.py --checkpoint $run/best.pt .*--output $out\$" > /dev/null && return
+  # Validation can be recovered on the next poll. A started test is single-use,
+  # including after an interruption or a scheduler restart.
+  if [[ $5 != val ]]; then
+    unblinded || exit 1
+    [[ ! -e $log && ! -e $out ]] || { say "incomplete test $1 $5; no automatic retry"; exit 1; }
+  fi
   OMP_NUM_THREADS=2 nice -n 5 .venv/bin/python scripts/mainline_eval.py --checkpoint $run/best.pt --data $3 --split $2 \
-    --groups $4 --output $out > $LOG/eval-$1-$5.log 2>&1
+    --groups $4 --output $out >> "$log" 2>&1
   echo "$(date -Is) eval $1 $5 exit=$?"
-}
+)
 # Review F1 (reviewer/审-design-A.md): the scale test is scored only after the lead creates
 # $LOG/UNBLIND_TEST, once every enabled run (loop arm included) has trained and the C4 scaling
 # pre-registration is fixed with its sha256 on the workstation. Until then only val is evaluated.
@@ -120,6 +130,7 @@ new_groups() { grep -q '^new_groups' $LOG/UNBLIND_TEST 2>/dev/null; }
 unblinded() { [[ -f $LOG/UNBLIND_TEST && -f $DST/manifest.json ]] && { ! new_groups || [[ -f $DSN/manifest.json ]]; }; }
 SCALE_TAGS() { echo scaletest-system scaletest-composition $(new_groups && echo scalenew-system); }
 evaluate_scaletest() {
+  exec 9>&-  # background evaluator must not retain the scheduler lock
   evaluate $1 test_system $DST $GST scaletest-system
   evaluate $1 test_composition $DST $GST scaletest-composition
   if new_groups; then evaluate $1 test_system $DSN $GSN scalenew-system; fi
@@ -140,56 +151,77 @@ import_layer() {  # name layer groups data: once the layer is simulated (the sim
 }
 import_scaletest() { import_layer scaletest $LST $GST $DST; import_layer scalenew $LSN $GSN $DSN; }
 
-declare -A EVALED   # val | all | failed | stale (rebuilt after a restart; finished evaluations are skipped)
+# Cache warnings only. A manually retried run can become healthy at any poll.
+declare -A WARNED
+blocked() {
+  [[ ${WARNED[$1]:-} == "$2" ]] || say "$1 $2"
+  WARNED[$1]=$2
+  pending=$((pending + 1))
+}
+registered_missing() { grep -Fxq -- "$1" "$LOG/REGISTERED_MISSING" 2>/dev/null; }
+needs_eval() {
+  [[ -f $RUNS/$1/eval-val/summary.json ]] || return 0
+  unblinded && ! scaletest_done "$1"
+}
 table() {  # val-only table before unblinding, the full table after
   local out=$LOG/scale-summary-val.json
-  unblinded && out=$LOG/scale-summary.json
+  local -a options=() missing=()
   # pre-registered missing runs: one name per line in $LOG/REGISTERED_MISSING (lead; reviewer R2)
+  if (( score_tests )); then
+    unblinded || return 1
+    out=$LOG/scale-summary.json
+    if [[ -f $LOG/REGISTERED_MISSING ]]; then mapfile -t missing < "$LOG/REGISTERED_MISSING" || return 1; fi
+    options=(--scaletest --tags $(SCALE_TAGS) --expect-episodes $(new_groups && echo 180 || echo 90)
+             --registered-missing "${missing[@]}")
+  fi
   .venv/bin/python $C/scale_table.py --runs $RUNS --order "${ORDER[@]}" "${REUSED[@]}" --output $out \
-    $(unblinded && echo --scaletest --tags $(SCALE_TAGS) --expect-episodes $(new_groups && echo 180 || echo 90) \
-      --registered-missing $(cat $LOG/REGISTERED_MISSING 2>/dev/null)) > $LOG/table.log 2>&1 || say "table failed (see $LOG/table.log)"
+    "${options[@]}" > $LOG/table.log 2>&1 || { say "table failed (see $LOG/table.log)"; return 1; }
 }
 while :; do
   import_scaletest
+  # A flag arriving mid-poll must not promote a val-only table to a final result.
+  score_tests=0
+  unblinded && score_tests=1
   pending=0 active=0
   for r in "${ORDER[@]}"; do
-    enabled $r || { pending=$((pending + 1)); continue; }
+    enabled $r || continue
+    registered_missing "$r" && continue
     case $(state $r) in
       pending)
         dev=$(free_gpu)
         if [[ -n $dev ]]; then launch $C/runs/$r.yaml $r $dev; say "launched $r on $dev"; sleep 20; active=$((active + 1))
         else pending=$((pending + 1)); fi ;;
       running) active=$((active + 1)) ;;
-      stale) [[ -n ${EVALED[$r]:-} ]] || { say "STALE $r: log without process or done; not relaunched"; EVALED[$r]=stale; } ;;
+      stale) blocked "$r" "STALE: incomplete training; not relaunched" ;;
       done)
-        if [[ -z ${EVALED[$r]:-} ]] || { [[ ${EVALED[$r]} == val ]] && unblinded; }; then
-          grep -q "train exit=0" $LOG/$r.log || { say "$r did not train cleanly"; EVALED[$r]=failed; continue; }
-          evaluate_run $r & EVALED[$r]=$(unblinded && echo all || echo val)
-        fi ;;
+        tail -n 2 "$LOG/$r.log" | grep -Eq '^train exit=0([[:space:]]|$)' && [[ -f $RUNS/$r/best.pt ]] ||
+          { blocked "$r" "did not train cleanly or missing best.pt"; continue; }
+        unset 'WARNED[$r]'
+        if needs_eval "$r"; then evaluate_run $r 9>&- & fi ;;
     esac
   done
   if unblinded; then  # v4 runs: val exists from v4; only the scale test, after unblinding
     for r in "${REUSED[@]}"; do
-      [[ -f $RUNS/$r/best.pt && -z ${EVALED[$r]:-} ]] && grep -q "^done" logs/mainline/v4/$r.log 2>/dev/null || continue
-      evaluate_scaletest $r & EVALED[$r]=all
+      registered_missing "$r" && continue
+      scaletest_done "$r" && continue
+      [[ -f $RUNS/$r/best.pt ]] && grep -q "^done" logs/mainline/v4/$r.log 2>/dev/null || continue
+      evaluate_scaletest $r &
     done
   fi
-  if (( active == 0 )); then
+  if (( active == 0 && pending == 0 )); then
     wait
     all=1
     for r in "${ORDER[@]}" "${REUSED[@]}"; do
       enabled $r || continue
-      case ${EVALED[$r]:-} in failed|stale) continue ;; esac
-      if unblinded; then scaletest_done $r || all=0
-      else [[ -f $RUNS/$r/eval-val/summary.json ]] || all=0; fi
+      registered_missing "$r" && continue
+      if needs_eval "$r"; then all=0; fi
     done
-    if (( all )); then
-      table
-      if unblinded && (( pending == 0 )); then break; fi
-      [[ -n ${WAITED:-} ]] || { say "all enabled runs evaluated ($(unblinded && echo 'with the scale test' || echo 'val only; waiting for UNBLIND_TEST')); pending $pending"; WAITED=1; }
+    if (( all )) && table; then
+      if (( score_tests )); then break; fi
+      [[ -n ${WAITED:-} ]] || { say "all enabled runs evaluated (val only; waiting for UNBLIND_TEST); pending $pending"; WAITED=1; }
     fi
   fi
-  sleep $POLL
+  sleep $POLL 9>&-
 done
 wait
 say "pipeline done: $(tr '\n' ' ' < $LOG/table.log | cut -c1-400)"
