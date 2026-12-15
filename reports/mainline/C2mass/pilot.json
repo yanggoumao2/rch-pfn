@@ -1,0 +1,1298 @@
+[
+  {
+    "group": 10,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g10-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8912,
+      "friction_dynamic": 0.7397,
+      "initial_pose_seed": 2012150022,
+      "tube_mass_kg": 0.04703,
+      "rotor_shift_xy_m": [
+        0.000398483,
+        0.000284635
+      ],
+      "rotor_turn_deg": 0.618452
+    }
+  },
+  {
+    "group": 9,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g09-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9428,
+      "friction_dynamic": 0.7825,
+      "initial_pose_seed": 2012150020,
+      "tube_mass_kg": 0.05298,
+      "rotor_shift_xy_m": [
+        4.3847e-05,
+        -0.000527013
+      ],
+      "rotor_turn_deg": -0.459981
+    }
+  },
+  {
+    "group": 7,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g07-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9283,
+      "friction_dynamic": 0.7705,
+      "initial_pose_seed": 2012150015,
+      "tube_mass_kg": 0.04736,
+      "rotor_shift_xy_m": [
+        0.000534718,
+        -0.000585762
+      ],
+      "rotor_turn_deg": -0.31701
+    }
+  },
+  {
+    "group": 7,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g07-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9283,
+      "friction_dynamic": 0.7705,
+      "initial_pose_seed": 2012150015,
+      "tube_mass_kg": 0.06447,
+      "rotor_shift_xy_m": [
+        0.000534718,
+        -0.000585762
+      ],
+      "rotor_turn_deg": -0.31701
+    }
+  },
+  {
+    "group": 10,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g10-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8912,
+      "friction_dynamic": 0.7397,
+      "initial_pose_seed": 2012150021,
+      "tube_mass_kg": 0.04703,
+      "rotor_shift_xy_m": [
+        0.000361713,
+        0.000223959
+      ],
+      "rotor_turn_deg": -0.091509
+    }
+  },
+  {
+    "group": 11,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g11-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9124,
+      "friction_dynamic": 0.7573,
+      "initial_pose_seed": 2012150023,
+      "tube_mass_kg": 0.04899,
+      "rotor_shift_xy_m": [
+        0.000445184,
+        0.000447227
+      ],
+      "rotor_turn_deg": 0.396866
+    }
+  },
+  {
+    "group": 4,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g04-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8671,
+      "friction_dynamic": 0.7197,
+      "initial_pose_seed": 2012150009,
+      "tube_mass_kg": 0.04693,
+      "rotor_shift_xy_m": [
+        -0.000518796,
+        0.000134663
+      ],
+      "rotor_turn_deg": 0.639289
+    }
+  },
+  {
+    "group": 5,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g05-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8653,
+      "friction_dynamic": 0.7182,
+      "initial_pose_seed": 2012150011,
+      "tube_mass_kg": 0.0649,
+      "rotor_shift_xy_m": [
+        -0.000125542,
+        0.000818667
+      ],
+      "rotor_turn_deg": -0.157393
+    }
+  },
+  {
+    "group": 8,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g08-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8128,
+      "friction_dynamic": 0.6746,
+      "initial_pose_seed": 2012150017,
+      "tube_mass_kg": 0.06495,
+      "rotor_shift_xy_m": [
+        0.000429157,
+        -0.000827381
+      ],
+      "rotor_turn_deg": -0.429511
+    }
+  },
+  {
+    "group": 12,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g12-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8284,
+      "friction_dynamic": 0.6876,
+      "initial_pose_seed": 2012150025,
+      "tube_mass_kg": 0.04903,
+      "rotor_shift_xy_m": [
+        0.00027371,
+        0.000512081
+      ],
+      "rotor_turn_deg": 0.696524
+    }
+  },
+  {
+    "group": 3,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g03-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9001,
+      "friction_dynamic": 0.7471,
+      "initial_pose_seed": 2012150007,
+      "tube_mass_kg": 0.0498,
+      "rotor_shift_xy_m": [
+        0.000223971,
+        0.000139718
+      ],
+      "rotor_turn_deg": 0.831463
+    }
+  },
+  {
+    "group": 6,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g06-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8649,
+      "friction_dynamic": 0.7179,
+      "initial_pose_seed": 2012150014,
+      "tube_mass_kg": 0.05675,
+      "rotor_shift_xy_m": [
+        5.0246e-05,
+        -0.000236594
+      ],
+      "rotor_turn_deg": -0.667198
+    }
+  },
+  {
+    "group": 1,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g01-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.85,
+      "friction_dynamic": 0.7055,
+      "initial_pose_seed": 2012150003,
+      "tube_mass_kg": 0.06184,
+      "rotor_shift_xy_m": [
+        -0.000358103,
+        -0.000817076
+      ],
+      "rotor_turn_deg": 0.286264
+    }
+  },
+  {
+    "group": 12,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g12-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8284,
+      "friction_dynamic": 0.6876,
+      "initial_pose_seed": 2012150026,
+      "tube_mass_kg": 0.04903,
+      "rotor_shift_xy_m": [
+        -8.211e-06,
+        -0.000617399
+      ],
+      "rotor_turn_deg": -0.534864
+    }
+  },
+  {
+    "group": 1,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g01-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.85,
+      "friction_dynamic": 0.7055,
+      "initial_pose_seed": 2012150004,
+      "tube_mass_kg": 0.05252,
+      "rotor_shift_xy_m": [
+        0.000108911,
+        0.000163833
+      ],
+      "rotor_turn_deg": -0.724682
+    }
+  },
+  {
+    "group": 4,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g04-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8671,
+      "friction_dynamic": 0.7197,
+      "initial_pose_seed": 2012150010,
+      "tube_mass_kg": 0.05576,
+      "rotor_shift_xy_m": [
+        -8.8385e-05,
+        0.000321387
+      ],
+      "rotor_turn_deg": 0.907101
+    }
+  },
+  {
+    "group": 1,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g01-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.85,
+      "friction_dynamic": 0.7055,
+      "initial_pose_seed": 2012150004,
+      "tube_mass_kg": 0.06184,
+      "rotor_shift_xy_m": [
+        0.000108911,
+        0.000163833
+      ],
+      "rotor_turn_deg": -0.724682
+    }
+  },
+  {
+    "group": 10,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g10-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8912,
+      "friction_dynamic": 0.7397,
+      "initial_pose_seed": 2012150021,
+      "tube_mass_kg": 0.06088,
+      "rotor_shift_xy_m": [
+        0.000361713,
+        0.000223959
+      ],
+      "rotor_turn_deg": -0.091509
+    }
+  },
+  {
+    "group": 9,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g09-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9428,
+      "friction_dynamic": 0.7825,
+      "initial_pose_seed": 2012150019,
+      "tube_mass_kg": 0.05298,
+      "rotor_shift_xy_m": [
+        0.000170423,
+        0.000892022
+      ],
+      "rotor_turn_deg": -0.409436
+    }
+  },
+  {
+    "group": 10,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g10-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8912,
+      "friction_dynamic": 0.7397,
+      "initial_pose_seed": 2012150022,
+      "tube_mass_kg": 0.06088,
+      "rotor_shift_xy_m": [
+        0.000398483,
+        0.000284635
+      ],
+      "rotor_turn_deg": 0.618452
+    }
+  },
+  {
+    "group": 8,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g08-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8128,
+      "friction_dynamic": 0.6746,
+      "initial_pose_seed": 2012150018,
+      "tube_mass_kg": 0.06495,
+      "rotor_shift_xy_m": [
+        0.000653104,
+        0.000507316
+      ],
+      "rotor_turn_deg": 0.34456
+    }
+  },
+  {
+    "group": 3,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g03-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9001,
+      "friction_dynamic": 0.7471,
+      "initial_pose_seed": 2012150008,
+      "tube_mass_kg": 0.0498,
+      "rotor_shift_xy_m": [
+        -0.00027732,
+        -2.2806e-05
+      ],
+      "rotor_turn_deg": -0.471968
+    }
+  },
+  {
+    "group": 2,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g02-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.7503,
+      "friction_dynamic": 0.6227,
+      "initial_pose_seed": 2012150005,
+      "tube_mass_kg": 0.05261,
+      "rotor_shift_xy_m": [
+        -0.00030016,
+        0.000229365
+      ],
+      "rotor_turn_deg": 0.879798
+    }
+  },
+  {
+    "group": 8,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g08-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8128,
+      "friction_dynamic": 0.6746,
+      "initial_pose_seed": 2012150017,
+      "tube_mass_kg": 0.04795,
+      "rotor_shift_xy_m": [
+        0.000429157,
+        -0.000827381
+      ],
+      "rotor_turn_deg": -0.429511
+    }
+  },
+  {
+    "group": 2,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g02-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.7503,
+      "friction_dynamic": 0.6227,
+      "initial_pose_seed": 2012150005,
+      "tube_mass_kg": 0.05763,
+      "rotor_shift_xy_m": [
+        -0.00030016,
+        0.000229365
+      ],
+      "rotor_turn_deg": 0.879798
+    }
+  },
+  {
+    "group": 12,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g12-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8284,
+      "friction_dynamic": 0.6876,
+      "initial_pose_seed": 2012150026,
+      "tube_mass_kg": 0.05771,
+      "rotor_shift_xy_m": [
+        -8.211e-06,
+        -0.000617399
+      ],
+      "rotor_turn_deg": -0.534864
+    }
+  },
+  {
+    "group": 2,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g02-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.7503,
+      "friction_dynamic": 0.6227,
+      "initial_pose_seed": 2012150006,
+      "tube_mass_kg": 0.05763,
+      "rotor_shift_xy_m": [
+        -0.00019487,
+        0.000291
+      ],
+      "rotor_turn_deg": 0.747177
+    }
+  },
+  {
+    "group": 5,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g05-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8653,
+      "friction_dynamic": 0.7182,
+      "initial_pose_seed": 2012150012,
+      "tube_mass_kg": 0.0649,
+      "rotor_shift_xy_m": [
+        0.000398615,
+        -4.0083e-05
+      ],
+      "rotor_turn_deg": -0.606185
+    }
+  },
+  {
+    "group": 2,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g02-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.7503,
+      "friction_dynamic": 0.6227,
+      "initial_pose_seed": 2012150006,
+      "tube_mass_kg": 0.05261,
+      "rotor_shift_xy_m": [
+        -0.00019487,
+        0.000291
+      ],
+      "rotor_turn_deg": 0.747177
+    }
+  },
+  {
+    "group": 1,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g01-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.85,
+      "friction_dynamic": 0.7055,
+      "initial_pose_seed": 2012150003,
+      "tube_mass_kg": 0.05252,
+      "rotor_shift_xy_m": [
+        -0.000358103,
+        -0.000817076
+      ],
+      "rotor_turn_deg": 0.286264
+    }
+  },
+  {
+    "group": 5,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g05-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8653,
+      "friction_dynamic": 0.7182,
+      "initial_pose_seed": 2012150012,
+      "tube_mass_kg": 0.05476,
+      "rotor_shift_xy_m": [
+        0.000398615,
+        -4.0083e-05
+      ],
+      "rotor_turn_deg": -0.606185
+    }
+  },
+  {
+    "group": 4,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g04-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8671,
+      "friction_dynamic": 0.7197,
+      "initial_pose_seed": 2012150010,
+      "tube_mass_kg": 0.04693,
+      "rotor_shift_xy_m": [
+        -8.8385e-05,
+        0.000321387
+      ],
+      "rotor_turn_deg": 0.907101
+    }
+  },
+  {
+    "group": 6,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g06-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8649,
+      "friction_dynamic": 0.7179,
+      "initial_pose_seed": 2012150013,
+      "tube_mass_kg": 0.05221,
+      "rotor_shift_xy_m": [
+        -0.000590916,
+        0.000500721
+      ],
+      "rotor_turn_deg": -0.107353
+    }
+  },
+  {
+    "group": 11,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g11-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9124,
+      "friction_dynamic": 0.7573,
+      "initial_pose_seed": 2012150024,
+      "tube_mass_kg": 0.04899,
+      "rotor_shift_xy_m": [
+        6.301e-05,
+        0.000774642
+      ],
+      "rotor_turn_deg": 0.372892
+    }
+  },
+  {
+    "group": 9,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g09-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9428,
+      "friction_dynamic": 0.7825,
+      "initial_pose_seed": 2012150020,
+      "tube_mass_kg": 0.06363,
+      "rotor_shift_xy_m": [
+        4.3847e-05,
+        -0.000527013
+      ],
+      "rotor_turn_deg": -0.459981
+    }
+  },
+  {
+    "group": 5,
+    "pair": 1,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g05-p1-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8653,
+      "friction_dynamic": 0.7182,
+      "initial_pose_seed": 2012150011,
+      "tube_mass_kg": 0.05476,
+      "rotor_shift_xy_m": [
+        -0.000125542,
+        0.000818667
+      ],
+      "rotor_turn_deg": -0.157393
+    }
+  },
+  {
+    "group": 3,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g03-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9001,
+      "friction_dynamic": 0.7471,
+      "initial_pose_seed": 2012150007,
+      "tube_mass_kg": 0.05965,
+      "rotor_shift_xy_m": [
+        0.000223971,
+        0.000139718
+      ],
+      "rotor_turn_deg": 0.831463
+    }
+  },
+  {
+    "group": 11,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g11-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9124,
+      "friction_dynamic": 0.7573,
+      "initial_pose_seed": 2012150023,
+      "tube_mass_kg": 0.06303,
+      "rotor_shift_xy_m": [
+        0.000445184,
+        0.000447227
+      ],
+      "rotor_turn_deg": 0.396866
+    }
+  },
+  {
+    "group": 3,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g03-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9001,
+      "friction_dynamic": 0.7471,
+      "initial_pose_seed": 2012150008,
+      "tube_mass_kg": 0.05965,
+      "rotor_shift_xy_m": [
+        -0.00027732,
+        -2.2806e-05
+      ],
+      "rotor_turn_deg": -0.471968
+    }
+  },
+  {
+    "group": 8,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g08-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8128,
+      "friction_dynamic": 0.6746,
+      "initial_pose_seed": 2012150018,
+      "tube_mass_kg": 0.04795,
+      "rotor_shift_xy_m": [
+        0.000653104,
+        0.000507316
+      ],
+      "rotor_turn_deg": 0.34456
+    }
+  },
+  {
+    "group": 12,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g12-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8284,
+      "friction_dynamic": 0.6876,
+      "initial_pose_seed": 2012150025,
+      "tube_mass_kg": 0.05771,
+      "rotor_shift_xy_m": [
+        0.00027371,
+        0.000512081
+      ],
+      "rotor_turn_deg": 0.696524
+    }
+  },
+  {
+    "group": 6,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g06-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8649,
+      "friction_dynamic": 0.7179,
+      "initial_pose_seed": 2012150014,
+      "tube_mass_kg": 0.05221,
+      "rotor_shift_xy_m": [
+        5.0246e-05,
+        -0.000236594
+      ],
+      "rotor_turn_deg": -0.667198
+    }
+  },
+  {
+    "group": 7,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g07-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9283,
+      "friction_dynamic": 0.7705,
+      "initial_pose_seed": 2012150016,
+      "tube_mass_kg": 0.06447,
+      "rotor_shift_xy_m": [
+        0.000139833,
+        -0.000357382
+      ],
+      "rotor_turn_deg": -0.335453
+    }
+  },
+  {
+    "group": 11,
+    "pair": 2,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g11-p2-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9124,
+      "friction_dynamic": 0.7573,
+      "initial_pose_seed": 2012150024,
+      "tube_mass_kg": 0.06303,
+      "rotor_shift_xy_m": [
+        6.301e-05,
+        0.000774642
+      ],
+      "rotor_turn_deg": 0.372892
+    }
+  },
+  {
+    "group": 9,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g09-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9428,
+      "friction_dynamic": 0.7825,
+      "initial_pose_seed": 2012150019,
+      "tube_mass_kg": 0.06363,
+      "rotor_shift_xy_m": [
+        0.000170423,
+        0.000892022
+      ],
+      "rotor_turn_deg": -0.409436
+    }
+  },
+  {
+    "group": 6,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g06-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8649,
+      "friction_dynamic": 0.7179,
+      "initial_pose_seed": 2012150013,
+      "tube_mass_kg": 0.05675,
+      "rotor_shift_xy_m": [
+        -0.000590916,
+        0.000500721
+      ],
+      "rotor_turn_deg": -0.107353
+    }
+  },
+  {
+    "group": 7,
+    "pair": 2,
+    "band": "light",
+    "case": {
+      "case_id": "v5-c2mass-g07-p2-light",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.9283,
+      "friction_dynamic": 0.7705,
+      "initial_pose_seed": 2012150016,
+      "tube_mass_kg": 0.04736,
+      "rotor_shift_xy_m": [
+        0.000139833,
+        -0.000357382
+      ],
+      "rotor_turn_deg": -0.335453
+    }
+  },
+  {
+    "group": 4,
+    "pair": 1,
+    "band": "heavy",
+    "case": {
+      "case_id": "v5-c2mass-g04-p1-heavy",
+      "family": "probe",
+      "repeat": 1,
+      "translation_uv_m": [
+        0.0,
+        0.0
+      ],
+      "rotation_uv_deg": [
+        0.0,
+        0.0
+      ],
+      "friction_static": 0.8671,
+      "friction_dynamic": 0.7197,
+      "initial_pose_seed": 2012150009,
+      "tube_mass_kg": 0.05576,
+      "rotor_shift_xy_m": [
+        -0.000518796,
+        0.000134663
+      ],
+      "rotor_turn_deg": 0.639289
+    }
+  }
+]
