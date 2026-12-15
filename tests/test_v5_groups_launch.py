@@ -41,10 +41,41 @@ def _root(tmp_path: Path) -> Path:
     os.symlink(sys.executable, root / ".venv" / "bin" / "python")
     (root / "reports" / "mainline" / "V5").mkdir(parents=True)
     (root / "reports" / "mainline" / "V5" / "预注册.md").write_text("frozen\n")
+    # Isolate the shell gate. The real revision 10 checker has its own fixture suite.
+    checker = root / "scripts" / "p_layer_v3" / "v5_unblind_check.py"
+    checker.parent.mkdir(parents=True)
+    checker.write_text("raise SystemExit(0)\n")
     (root / "logs" / "mainline" / "v5").mkdir(parents=True)
     (root / "logs" / "mainline" / "v5" / "LAYOUT").write_text(
         "layout train-A-E\nmain data/g-main\ndev data/g-dev\nconfig data/g-main/v5_config_chosen.json\n")
     return root
+
+
+def test_done_after_stale_evaluates_once_and_requires_clean_exit(tmp_path):
+    root = _root(tmp_path)
+    calls = _bash(root, """
+        r=V5-O2-s1
+        EVALED[$r]=stale
+        printf 'train exit=0 now\\ndone now\\n' > "$LOG/$r.log"
+        schedule_done "$r"; wait
+        schedule_done "$r"; wait
+        [[ ${EVALED[$r]} == dev ]] || exit 1
+        r=V5-O2-s2
+        EVALED[$r]=stale
+        printf 'train exit=1 now\\ndone now\\n' > "$LOG/$r.log"
+        schedule_done "$r"; wait
+        [[ ${EVALED[$r]} == failed ]]
+    """)
+    assert calls == ["V5-O2-s1 val", "V5-O2-s1 ooddev"]
+
+
+def test_revision10_refusal_blocks_shell_gate(tmp_path):
+    root = _root(tmp_path)
+    log = root / "logs" / "mainline" / "v5"
+    (log / "UNBLIND_TEST").touch()
+    (log / "sample-size.json").write_text(json.dumps({"test_episodes": 180}))
+    (root / "scripts/p_layer_v3/v5_unblind_check.py").write_text("raise SystemExit(3)\n")
+    assert _bash(root, "evaluate_run V5-O2-s1") == ["V5-O2-s1 val", "V5-O2-s1 ooddev"]
 
 
 def test_script_parses_and_registers_the_preregistered_runs():
@@ -86,6 +117,9 @@ def test_unblinding_waits_for_added_groups_when_n_star_asks_for_them(tmp_path):
     assert _bash(root, "evaluate_run V5-O3-s0") == ["V5-O3-s0 val", "V5-O3-s0 ooddev"]
     (log / "ADDED_GROUPS_DONE").write_text("")
     assert _bash(root, "evaluate_run V5-O3-s0")[-2:] == ["V5-O3-s0 test-inrange", "V5-O3-s0 test-ood"]
+    for invalid in ("{", "{}", '{"test_episodes": 0}'):
+        (log / "sample-size.json").write_text(invalid)
+        assert _bash(root, "evaluate_run V5-O3-s0")[-2:] == ["V5-O3-s0 val", "V5-O3-s0 ooddev"]
 
 
 def test_n_star_runs_only_once_all_ten_dev_evaluations_exist(tmp_path):

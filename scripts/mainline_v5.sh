@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # V5-N1 training and evaluation (team design 2026-12-12; V5 pre-registration, formal version with revision 1,
 # sha256 29c7aca1..., with revisions 1 and 2; sections 2, 6 and 7). Run on the workstation after hp_v5full_launch.sh:
-#   setsid nohup bash scripts/mainline_v5.sh > logs/mainline/v5/pipeline.log 2>&1 &
+#   setsid nohup bash scripts/mainline_v5.sh >> logs/mainline/v5/pipeline.log 2>&1 &
 # Runs (real directories under runs/mainline, never symlinks; n* and the unblinding rely on these names):
 #   V5-M, V5-O1, V5-O2, V5-O3, V5-O4, V5-O4b, V5-Bonly: seeds s0-s4;  V5-O5, V5-shared_read, V5-Mwide: s0-s2
 #   (V5-Bonly = O1 without hole A's history, configs/labutopia/v5base/Bonly.yaml; P2, trained in full and reported)
@@ -27,6 +27,8 @@
 # Re-runnable as scripts/mainline_v4scale.sh: a run is launched once (its log marks it), a stale run is
 # reported and never relaunched, evaluations with a summary.json are skipped.
 set -uo pipefail
+# Keep the matching evaluator beside this driver, including in a versioned deployment.
+EVALUATOR=$(dirname "$(realpath "${BASH_SOURCE[0]}")")/mainline_eval.py
 P=${P:-/home/yxy/data/projects/rch-pfn}
 A=/home/yxy/data/projects/labutopia-20261021/artifacts
 C=configs/labutopia/v5; LOG=logs/mainline/v5; RUNS=runs/mainline
@@ -56,7 +58,7 @@ evaluate() {  # run split data groups tag [extra evaluator options]
   local run=$RUNS/$1 out=$RUNS/$1/eval-$5
   [[ -f $out/summary.json ]] && return
   pgrep -f "mainline_eval.py --checkpoint $run/best.pt .*--output $out\$" > /dev/null && return
-  OMP_NUM_THREADS=2 nice -n 5 .venv/bin/python scripts/mainline_eval.py --checkpoint $run/best.pt --data $3 --split $2 \
+  OMP_NUM_THREADS=2 nice -n 5 .venv/bin/python "$EVALUATOR" --checkpoint $run/best.pt --data $3 --split $2 \
     --groups $4 "${@:6}" --output $out > $LOG/eval-$1-$5.log 2>&1
   echo "$(date -Is) eval $1 $5 exit=$?"
 }
@@ -75,9 +77,19 @@ compute_nstar() {  # once; sample_size.py refuses to run if any V5-M*/eval-oodde
 needs_added_groups() {
   nstar_done && .venv/bin/python -c "import json,sys; sys.exit(0 if json.load(open('$LOG/sample-size.json'))['test_episodes'] > 180 else 1)"
 }
+sample_size_ready() {
+  nstar_done && .venv/bin/python - "$LOG" <<'PY'
+import json, sys
+from pathlib import Path
+log = Path(sys.argv[1])
+n = json.loads((log / "sample-size.json").read_text())["test_episodes"]
+sys.exit(0 if type(n) is int and n in range(180, 271, 15) and
+         (n == 180 or (log / "ADDED_GROUPS_DONE").is_file()) else 1)
+PY
+}
 prereg_ok() { [[ -f $PRE ]] && [[ $(sha256sum $PRE | cut -d' ' -f1) == "$PREREG_SHA" ]]; }
 unblinded() {
-  [[ -f $LOG/UNBLIND_TEST ]] && prereg_ok && nstar_done && { ! needs_added_groups || [[ -f $LOG/ADDED_GROUPS_DONE ]]; } &&
+  [[ -f $LOG/UNBLIND_TEST ]] && prereg_ok && sample_size_ready &&
     .venv/bin/python scripts/p_layer_v3/v5_unblind_check.py > $LOG/unblind-check.log 2>&1   # revision 10 section 6
 }
 K_LIST=1,3,5,9,17,33; K_SEEDS=0,1,2,3,4   # H-C2b (pre-registration: K in {1,3,5,9,17,33}, K_train 9)
@@ -105,6 +117,19 @@ eval_state() {  # what evaluate_run can have produced by now: val | dev | all
 o3_on() { pgrep -fc "rch-pfn train .*--run $RUNS/V5-O3-s[0-9] --device $1" || true; }
 slot_ok() {  # run device: the per-GPU cap of the heavy O3 runs
   [[ $1 != V5-O3-* ]] || (( $(o3_on $2) < O3_CAP ))
+}
+declare -A EVALED   # val | dev | all | failed | stale
+schedule_done() {
+  local r=$1 stage
+  # A missed process check is transient. A subsequent done marker supersedes stale.
+  case ${EVALED[$r]:-} in failed|all) return ;; esac
+  stage=$(eval_state "$r")
+  [[ ${EVALED[$r]:-} == "$stage" ]] && return 0
+  if ! grep -q '^train exit=0 ' "$LOG/$r.log"; then
+    say "$r did not train cleanly"; EVALED[$r]=failed; return 0
+  fi
+  EVALED[$r]=$stage
+  evaluate_run "$r" &
 }
 [[ -n ${V5_SOURCE_ONLY:-} ]] && return 0   # tests source the functions above
 
@@ -180,7 +205,6 @@ state() {  # pending | running | done | stale
   pgrep -f "rch-pfn train .*--run $RUNS/$r " > /dev/null && { echo running; return; }
   echo stale
 }
-declare -A EVALED   # val | dev | all | failed | stale
 while :; do
   compute_nstar
   needs_added_groups && [[ ! -f $LOG/ADDED_GROUPS_DONE && -z ${ADDED_SAID:-} ]] && {
@@ -194,11 +218,7 @@ while :; do
         else pending=$((pending + 1)); fi ;;
       running) active=$((active + 1)) ;;
       stale) [[ -n ${EVALED[$r]:-} ]] || { say "STALE $r: log without process or done; not relaunched"; EVALED[$r]=stale; } ;;
-      done)
-        case ${EVALED[$r]:-} in failed|stale|all) continue ;; esac
-        [[ ${EVALED[$r]:-} == "$(eval_state $r)" ]] && continue
-        grep -q "train exit=0" $LOG/$r.log || { say "$r did not train cleanly"; EVALED[$r]=failed; continue; }
-        EVALED[$r]=$(eval_state $r); evaluate_run $r & ;;
+      done) schedule_done "$r" ;;
     esac
   done
   if (( active == 0 && pending == 0 )); then
