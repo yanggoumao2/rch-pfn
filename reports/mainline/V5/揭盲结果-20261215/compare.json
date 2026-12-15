@@ -1,0 +1,420 @@
+{
+ "family_size": 20,
+ "o1_seeds": {
+  "in-range": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "out-of-range": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ]
+ },
+ "comparisons": [
+  {
+   "tier": "B1b-lin",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.24042351534480863,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.10859781348357404,
+   "ci95_mm": [
+    0.08799455043497019,
+    0.13442636420239062
+   ],
+   "groups": 5,
+   "p_wilcoxon": 2.268768256504828e-10,
+   "p_holm": 1.5881377795533796e-09,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1b-lin",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.35806752410268705,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.11261594778782681,
+   "ci95_mm": [
+    0.09032509027941707,
+    0.1298943055138246
+   ],
+   "groups": 12,
+   "p_wilcoxon": 1.8144043025280537e-21,
+   "p_holm": 3.0844873142976915e-20,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1b-quad",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.18542304481676808,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.05359734295553345,
+   "ci95_mm": [
+    0.043161732632965764,
+    0.062416126117708734
+   ],
+   "groups": 5,
+   "p_wilcoxon": 1.9573201505577825e-06,
+   "p_holm": 5.871960451673348e-06,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1b-quad",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.3051945036488287,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.05974292733396853,
+   "ci95_mm": [
+    0.04072089669427273,
+    0.07797561633306889
+   ],
+   "groups": 12,
+   "p_wilcoxon": 4.404795811116249e-09,
+   "p_holm": 2.2023979055581246e-08,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1b-raw",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.16513918816508805,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.03331348630385341,
+   "ci95_mm": [
+    0.017883420127724405,
+    0.048259714567415984
+   ],
+   "groups": 5,
+   "p_wilcoxon": 0.0006342694478114391,
+   "p_holm": 0.0006342694478114391,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1b-raw",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.327139402141318,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.08168782582645776,
+   "ci95_mm": [
+    0.0532201891946121,
+    0.10824500898349755
+   ],
+   "groups": 12,
+   "p_wilcoxon": 8.04623455753422e-14,
+   "p_holm": 1.0460104924794485e-12,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1b-GP",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.1823640762022317,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.05053837434099705,
+   "ci95_mm": [
+    0.04037362615177944,
+    0.059082925093468824
+   ],
+   "groups": 5,
+   "p_wilcoxon": 2.009156465040015e-06,
+   "p_holm": 5.871960451673348e-06,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1b-GP",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.3070647447070563,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.06161316839219608,
+   "ci95_mm": [
+    0.042123498843449014,
+    0.0796511360660828
+   ],
+   "groups": 12,
+   "p_wilcoxon": 7.357170315859381e-10,
+   "p_holm": 4.414302189515629e-09,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1-LS",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.35711507265437775,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.22528937079314304,
+   "ci95_mm": [
+    0.19200502719585566,
+    0.2585737143904304
+   ],
+   "groups": 5,
+   "p_wilcoxon": 6.379368120454494e-13,
+   "p_holm": 7.084877305689559e-12,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1-LS",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.4574010149345938,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.2119494386197336,
+   "ci95_mm": [
+    0.15876948537890992,
+    0.27383922350680395
+   ],
+   "groups": 12,
+   "p_wilcoxon": 3.3048309357751445e-19,
+   "p_holm": 4.957246403662717e-18,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1-Bayes",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.30654856631964383,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.17472286445840918,
+   "ci95_mm": [
+    0.14384740921861885,
+    0.20642894119605992
+   ],
+   "groups": 5,
+   "p_wilcoxon": 6.186606174340738e-12,
+   "p_holm": 5.567945556906664e-11,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1-Bayes",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.4349364073207793,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.1894848310059191,
+   "ci95_mm": [
+    0.12133919523542161,
+    0.26624769715273666
+   ],
+   "groups": 12,
+   "p_wilcoxon": 1.3970273970603841e-21,
+   "p_holm": 2.5146493147086914e-20,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1p-LS",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.3626686847346085,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.2308429828733738,
+   "ci95_mm": [
+    0.18587531713628566,
+    0.27581064861046195
+   ],
+   "groups": 5,
+   "p_wilcoxon": 5.904064421407966e-13,
+   "p_holm": 7.084877305689559e-12,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1p-LS",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.4576488130156636,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.21219723670080345,
+   "ci95_mm": [
+    0.1848352200920825,
+    0.244526728860502
+   ],
+   "groups": 12,
+   "p_wilcoxon": 1.6807813465311013e-20,
+   "p_holm": 2.689250154449762e-19,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1p-Bayes",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.3040727858694114,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.17224708400817682,
+   "ci95_mm": [
+    0.1531965380623226,
+    0.19198766702918257
+   ],
+   "groups": 5,
+   "p_wilcoxon": 1.8644598131184155e-12,
+   "p_holm": 1.8644598131184155e-11,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B1p-Bayes",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.413127940252474,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.16767636393761376,
+   "ci95_mm": [
+    0.1213045065290041,
+    0.21775466435709664
+   ],
+   "groups": 12,
+   "p_wilcoxon": 1.1049886913401257e-21,
+   "p_holm": 2.0994785135462387e-20,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B2",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.23186878302419836,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.10004308116296375,
+   "ci95_mm": [
+    0.08633396824158078,
+    0.11767567334406297
+   ],
+   "groups": 5,
+   "p_wilcoxon": 1.1998060598305864e-11,
+   "p_holm": 9.598448478644691e-11,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B2",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.39515503693406434,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.14970346061920414,
+   "ci95_mm": [
+    0.10989563493700043,
+    0.1891769728114624
+   ],
+   "groups": 12,
+   "p_wilcoxon": 5.891028178613524e-24,
+   "p_holm": 1.178205635722705e-22,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B5",
+   "test_set": "in-range",
+   "episodes": 75,
+   "paired": 75,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.20374811809591448,
+   "o1_mm": 0.1318257018612346,
+   "delta_mm": 0.07192241623467982,
+   "ci95_mm": [
+    0.05200993089479351,
+    0.09449743961726315
+   ],
+   "groups": 5,
+   "p_wilcoxon": 5.685753985291004e-08,
+   "p_holm": 2.2743015941164016e-07,
+   "verdict": "O1 better"
+  },
+  {
+   "tier": "B5",
+   "test_set": "out-of-range",
+   "episodes": 180,
+   "paired": 180,
+   "missing": 0,
+   "missing_flag": false,
+   "baseline_mm": 0.3258483000516208,
+   "o1_mm": 0.24545157631486023,
+   "delta_mm": 0.08039672373676057,
+   "ci95_mm": [
+    0.044525462826668596,
+    0.1159973156536
+   ],
+   "groups": 12,
+   "p_wilcoxon": 3.623469034232129e-14,
+   "p_holm": 5.07285664792498e-13,
+   "verdict": "O1 better"
+  }
+ ],
+ "c4_ratio_report_only": {
+  "B1b-lin": 1.4893198928114695,
+  "B1b-quad": 1.6459362100887556,
+  "B1b-raw": 1.9809919485269596,
+  "B1b-GP": 1.683800620723889,
+  "B1-LS": 1.2808224854101147,
+  "B1-Bayes": 1.4188172939202826,
+  "B1p-LS": 1.2618922787628029,
+  "B1p-Bayes": 1.3586481903378818,
+  "B2": 1.7042183591088458,
+  "B5": 1.5992702317781784,
+  "O1": 1.861940219921856
+ },
+ "rules": {
+  "draws": 10000,
+  "rng_seed": 20261217,
+  "alpha": 0.05,
+  "fraction": 0.0
+ }
+}

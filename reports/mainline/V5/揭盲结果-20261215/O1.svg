@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="548" viewBox="0 0 1200 548" role="img" aria-labelledby="title desc">
+<title id="title">超出训练范围后，O1 的孔位误差增大，预测区域覆盖率下降</title>
+<desc id="desc">范围内加权平均误差0.132毫米，范围外0.245毫米。95%预测区域实际覆盖率由89.8%降至54.8%。</desc>
+<rect width="1200" height="548" fill="#fcfcf9"/>
+<style>
+text {font-family: "Noto Sans CJK SC","Microsoft YaHei",sans-serif;fill:#162f40;font-size:20px}
+.heading{font-size:32px;font-weight:bold}.panel{font-weight:bold;font-size:23px}.note{font-size:17px;fill:#445e6a}.axis{font-size:16px;fill:#536975}
+.value{font-size:23px;font-weight:bold}.tick{stroke:#d9e2df;stroke-width:1}
+</style>
+<text x="48" y="58" class="heading">超出训练范围后，O1 的孔位误差增大，预测区域覆盖率下降</text>
+<text x="49" y="99" class="note">RCH-PFN　/　V5 仿真测试　·　完成 A、B 两孔接触后，在插入前估计孔 C 的位置</text>
+<path d="M48 124H1152M48 451H1152" stroke="#bccacb"/>
+<text x="48" y="173" class="panel">A　平均孔位误差（mm）</text>
+<text x="629" y="173" class="panel">B　95% 预测区域的实际覆盖率</text>
+<path class="tick" d="M161 204V353M281 204V353M401 204V353M521 204V353M741 204V353M831 204V353M921 204V353M1011 204V353M1101 204V353"/>
+<g text-anchor="middle">
+<text class="axis" x="161" y="375">0</text><text class="axis" x="281" y="375">0.1</text><text class="axis" x="401" y="375">0.2</text><text class="axis" x="521" y="375">0.3</text>
+<text class="axis" x="741" y="375">0</text><text class="axis" x="831" y="375">25%</text><text class="axis" x="921" y="375">50%</text><text class="axis" x="1011" y="375">75%</text><text class="axis" x="1101" y="375">100%</text>
+</g>
+<g fill="#176c71"><rect x="161" y="215" width="158.35" height="44"/><rect x="741" y="215" width="323.22" height="44"/></g>
+<g fill="#c4572b"><rect x="161" y="290" width="294.54" height="44"/><rect x="741" y="290" width="197.2" height="44"/></g>
+<path d="M1083 205V351" stroke="#334251" stroke-width="2" stroke-dasharray="5 5"/>
+<text x="1083" y="198" text-anchor="middle" class="axis">95%</text>
+<text x="49" y="245">范围内</text><text x="49" y="320">范围外</text>
+<text x="629" y="245">范围内</text><text x="629" y="320">范围外</text>
+<text x="332" y="245" class="value">0.132</text><text x="468" y="320" class="value">0.245</text>
+<text x="978" y="245" class="value" style="fill:white">89.8%</text><text x="951" y="320" class="value">54.8%</text>
+<text x="49" y="421" class="note">误差增加 0.113 mm，95% 区间为 0.047 至 0.178 mm</text>
+<text x="629" y="421" class="note">覆盖率下降 35.0 个百分点，95% 区间为 9.5 至 58.0 个百分点</text>
+<text x="49" y="490" class="note">范围内为 A–E 族的 5 组、75 回合，按有效摩擦分层加权。范围外为 F、G 族的 12 组、180 回合。</text>
+<text x="49" y="521" class="note">每回合先对 5 个训练种子取平均。差值区间来自两侧分别按组有放回抽样 10,000 次。虚线为标称覆盖率。</text>
+</svg>

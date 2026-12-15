@@ -1,0 +1,70 @@
+{
+  "test-system": {
+    "nominal": {
+      "mean_mm": 0.6455100121539162,
+      "median_mm": 0.5981479750028416
+    },
+    "train-mean": {
+      "mean_mm": 0.6432595497434608,
+      "median_mm": 0.5866672308421529
+    },
+    "B1-Bayes": {
+      "coverage": 0.84,
+      "median_det_quarter_mm": 0.19306845293329386,
+      "g_covered": 0.8,
+      "g_covered_1p96": 0.7733333333333333
+    },
+    "B1p-Bayes": {
+      "coverage": 0.9733333333333334,
+      "median_det_quarter_mm": 0.23266688434966448,
+      "g_covered": 1.0,
+      "g_covered_1p96": 0.9866666666666667
+    },
+    "B1b-GP": {
+      "coverage": 0.8933333333333333,
+      "median_det_quarter_mm": 0.12537635687078244
+    },
+    "B2": {
+      "coverage": 0.7422222222222222,
+      "median_det_quarter_mm": 0.12124567478895187
+    },
+    "B5": {
+      "coverage": 0.9911111111111112,
+      "median_det_quarter_mm": 0.2032480537891388
+    }
+  },
+  "test-composition": {
+    "nominal": {
+      "mean_mm": 0.6520673973692135,
+      "median_mm": 0.6555660808451496
+    },
+    "train-mean": {
+      "mean_mm": 0.6529713711242824,
+      "median_mm": 0.6625772207431322
+    },
+    "B1-Bayes": {
+      "coverage": 0.75,
+      "median_det_quarter_mm": 0.21607156839675265,
+      "g_covered": 0.7277777777777777,
+      "g_covered_1p96": 0.6777777777777778
+    },
+    "B1p-Bayes": {
+      "coverage": 0.8722222222222222,
+      "median_det_quarter_mm": 0.2507247398306509,
+      "g_covered": 0.9888888888888889,
+      "g_covered_1p96": 0.9777777777777777
+    },
+    "B1b-GP": {
+      "coverage": 0.5444444444444444,
+      "median_det_quarter_mm": 0.1261854915180692
+    },
+    "B2": {
+      "coverage": 0.35,
+      "median_det_quarter_mm": 0.12066173553466797
+    },
+    "B5": {
+      "coverage": 0.8888888888888888,
+      "median_det_quarter_mm": 0.20517010986804962
+    }
+  }
+}
